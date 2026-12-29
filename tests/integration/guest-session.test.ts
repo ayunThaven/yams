@@ -138,16 +138,33 @@ test('guest API, HTTP and socket identity security', async t => {
   })
   await t.test('socket ignores client IDs; validates signed cookie and DB deadline', async () => {
     const authenticate = async (header: string, guestSessionId = id) => {
-      const socket = { handshake: { auth: { guestSessionId }, headers: { cookie: header } }, data: {} } as unknown as Socket
+      let checkPacket: ((packet: string[], next: (err?: Error) => void) => void) | undefined
+      let cleanup: (() => void) | undefined
+      let disconnected = false
+      const socket = {
+        handshake: { auth: { guestSessionId }, headers: { cookie: header } }, data: {},
+        once: (_event: string, handler: () => void) => { cleanup = handler },
+        use: (check: typeof checkPacket) => { checkPacket = check },
+        disconnect: () => { disconnected = true; cleanup?.() },
+      } as unknown as Socket
       let error: Error | undefined
       await createAuthMiddleware('server-1')(socket, err => { error = err })
-      return { socket, error }
+      return { socket, error, checkPacket, isDisconnected: () => disconnected, cleanup }
     }
     const accepted = await authenticate(cookie, 'someone-else')
     assert.equal(accepted.error, undefined)
     assert.equal(accepted.socket.data.identity?.kind, 'GUEST')
     assert.equal(accepted.socket.data.guestSessionId, id)
     assert.equal(accepted.socket.data.authenticated, false)
+    try {
+      assert.ok(accepted.checkPacket)
+      accepted.checkPacket(['player_ready'], err => assert.equal(err, undefined))
+      const now = t.mock.method(Date, 'now', () => Date.parse(sessions.get(id)!.expires_at))
+      try {
+        accepted.checkPacket(['player_ready'], err => assert.match(err?.message ?? '', /expirée/))
+        assert.ok(accepted.isDisconnected())
+      } finally { now.mock.restore() }
+    } finally { accepted.cleanup?.() }
     assert.ok((await authenticate('')).error)
     assert.ok((await authenticate(`${GUEST_COOKIE_NAME}=forged`)).error)
     const expiredToken = signGuestToken({ id, nickname: 'Élodie', expires_at: new Date(Date.now() - 1000).toISOString() })

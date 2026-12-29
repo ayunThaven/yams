@@ -22,20 +22,20 @@ export function signGuestToken(session: GuestSession): string {
   return jwt.sign({ kind: 'GUEST', guestSessionId: session.id, exp: Math.floor(Date.parse(session.expires_at) / 1000) }, secret(), { algorithm: 'HS256' })
 }
 
-export function verifyGuestToken(token: string): string | null {
+export function verifyGuestToken(token: string): { id: string; expiresAt: number } | null {
   try {
     const decoded: unknown = jwt.verify(token, secret(), { algorithms: ['HS256'] })
     if (!decoded || typeof decoded !== 'object') return null
     const payload = decoded as Record<string, unknown>
-    if (payload.kind !== 'GUEST' || typeof payload.exp !== 'number'
+    if (payload.kind !== 'GUEST' || (typeof payload.exp !== 'number' || !Number.isFinite(payload.exp))
       || typeof payload.guestSessionId !== 'string' || !/^[0-9a-f-]{36}$/i.test(payload.guestSessionId)) return null
-    return payload.guestSessionId
+    return { id: payload.guestSessionId, expiresAt: payload.exp * 1000 }
   } catch { return null }
 }
 
 export async function resolveGuestSession(supabase: SupabaseClient, token?: string): Promise<GuestSession | null> {
-  const id = token ? verifyGuestToken(token) : null
-  return id ? loadGuestSession(supabase, id) : null
+  const claims = token ? verifyGuestToken(token) : null
+  return claims ? loadGuestSession(supabase, claims.id) : null
 }
 
 export async function loadGuestSession(supabase: SupabaseClient, id: string): Promise<GuestSession | null> {

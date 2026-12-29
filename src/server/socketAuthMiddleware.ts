@@ -29,6 +29,20 @@ export function createAuthMiddleware(serverRestartId: string) {
 
       const identity = await resolveSocketIdentity(socket)
       if (!identity) return next(new Error('Authentication error: Session invalide ou expirée'))
+      const { guestExpiresAt } = identity
+      if (guestExpiresAt !== undefined) {
+        const remaining = guestExpiresAt - Date.now()
+        if (remaining <= 0) return next(new Error('Authentication error: Session invitée expirée'))
+        const disconnect = () => { socket.disconnect(true) }
+        const expiry = setTimeout(disconnect, remaining)
+        expiry.unref()
+        socket.once('disconnect', () => clearTimeout(expiry))
+        socket.use((_packet, accept) => {
+          if (Date.now() < guestExpiresAt) return accept()
+          disconnect()
+          accept(new Error('Session invitée expirée'))
+        })
+      }
       socket.data.identity = identity
       socket.data.identified = true
       socket.data.authenticated = identity.kind === 'USER'

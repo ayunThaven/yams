@@ -6,14 +6,15 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import type { PlayerIdentity } from '@/types/game'
 
 export type ResolvedIdentity = PlayerIdentity & { playerName: string }
+type AuthenticatedIdentity = ResolvedIdentity & { guestExpiresAt?: number }
 type CookieReader = { get(name: string): { value: string } | undefined }
 
-export async function resolveRequestIdentity(cookies: CookieReader): Promise<ResolvedIdentity | null> {
+export async function resolveRequestIdentity(cookies: CookieReader): Promise<AuthenticatedIdentity | null> {
   const token = cookies.get('yams_auth_token')?.value
   const user = token ? verifyJwtToken(token) : null
   const guestCookie = user ? undefined : cookies.get(GUEST_COOKIE_NAME)?.value
-  const guestId = guestCookie ? verifyGuestToken(guestCookie) : null
-  if (!user && !guestId) return null
+  const claims = guestCookie ? verifyGuestToken(guestCookie) : null
+  if (!user && !claims) return null
 
   const supabase = createAdminClient()
   if (!supabase) throw new Error('Base de données indisponible')
@@ -23,11 +24,15 @@ export async function resolveRequestIdentity(cookies: CookieReader): Promise<Res
     if (!data) return null
     return { kind: 'USER', userId: user.id, playerName: data.username }
   }
-  const guest = guestId ? await loadGuestSession(supabase, guestId) : null
-  return guest ? { kind: 'GUEST', guestSessionId: guest.id, playerName: guest.nickname } : null
+  if (!claims) return null
+  const guest = await loadGuestSession(supabase, claims.id)
+  return guest ? {
+    kind: 'GUEST', guestSessionId: guest.id, playerName: guest.nickname,
+    guestExpiresAt: Math.min(claims.expiresAt, Date.parse(guest.expires_at)),
+  } : null
 }
 
-export async function resolveSocketIdentity(socket: Socket): Promise<ResolvedIdentity | null> {
+export async function resolveSocketIdentity(socket: Socket): Promise<AuthenticatedIdentity | null> {
   const values = new Map<string, string>()
   for (const entry of (socket.handshake.headers.cookie || '').split(';')) {
     const index = entry.indexOf('=')
