@@ -8,7 +8,7 @@ import jwt from 'jsonwebtoken'
 
 const read = file => readFileSync(file, 'utf8')
 const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8' }).trim()
-const directory = 'supabase/migrations/'
+const directory = 'supabase/archive/pre_club_guest/'
 // The confinement manifest describes V1. Exercise it before adding any V2 objects.
 const v2Fixtures = [
   '026_refresh_achievement_rarities.sql', '027_rank_rubis_as_rarest_achievement.sql',

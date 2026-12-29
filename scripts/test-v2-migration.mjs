@@ -20,9 +20,9 @@ if (!['postgres:', 'postgresql:'].includes(parsed.protocol)
 
 const files = {
   fixture: resolve('tests/sql/v2_fixture.sql'),
-  guestMigration: resolve('supabase/migrations/029_guest_mode.sql'),
+  guestMigration: resolve('supabase/archive/pre_club_guest/029_guest_mode.sql'),
   guestAssertions: resolve('tests/sql/guest_assertions.sql'),
-  migration: resolve('supabase/migrations/028_v2_foundations.sql'),
+  migration: resolve('supabase/archive/pre_club_guest/028_v2_foundations.sql'),
   assertions: resolve('tests/sql/v2_assertions.sql'),
   concurrentSetup: resolve('tests/sql/v2_concurrent_setup.sql'),
   concurrentAssertions: resolve('tests/sql/v2_concurrent_assertions.sql'),

@@ -29,7 +29,7 @@ test('game creation rejects missing, invalid and expired cookies before database
 })
 
 test('legacy placeholder is refused even on bcrypt match, fresh passwords work', async t => {
-  const sql = readFileSync('supabase/migrations/013_link_auth_local_with_users.sql', 'utf8')
+  const sql = readFileSync('supabase/archive/pre_club_guest/013_link_auth_local_with_users.sql', 'utf8')
   const placeholder = sql.match(/\$2a\$[^']+/)?.[0]
   assert.ok(placeholder)
   const fresh = await bcrypt.hash('test-only', 4)
