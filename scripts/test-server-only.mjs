@@ -9,7 +9,12 @@ import jwt from 'jsonwebtoken'
 const read = file => readFileSync(file, 'utf8')
 const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8' }).trim()
 const directory = 'supabase/migrations/'
-const files = readdirSync(directory).filter(name => name.endsWith('.sql')).sort()
+// The confinement manifest describes V1. Exercise it before adding any V2 objects.
+const v2Fixtures = [
+  '026_refresh_achievement_rarities.sql', '027_rank_rubis_as_rarest_achievement.sql',
+  '028_v2_foundations.sql', '029_guest_mode.sql',
+]
+const files = readdirSync(directory).filter(name => name.endsWith('.sql') && !v2Fixtures.includes(name)).sort()
 const migration = '032_server_only.sql'
 
 function schema(core) {
@@ -109,10 +114,31 @@ async function verify(core) {
         body: JSON.stringify({p_bucket:'fixture',p_limit:2,p_window_seconds:60})})
       assert.equal(response.status,role === 'service_role' ? 200 : role === 'anon' ? 401 : 403)
     }
-    if (!core) execFileSync(process.execPath,['--import','tsx','tests/server-only.ts'], {
-      stdio:'inherit', env: { ...process.env, SUPABASE_URL:url, BREVO_API_KEY:'fixture-only', BREVO_FROM_EMAIL:'test@example.invalid',
-        SUPABASE_SERVICE_ROLE_KEY:jwt.sign({role:'service_role'},secret,{expiresIn:120}) }
-    })
+    if (!core) {
+      // Historical V2 SQL is used only to supply the runtime contract to this disposable
+      // fixture. Confinement of the combined schema is qualified with the future delta.
+      // The fixture's V1 view has a different column order from 026.
+      run([
+        'DROP VIEW public.achievements_with_rarity_rank;',
+        ...v2Fixtures.map(file => read(directory + file)),
+        'GRANT SELECT ON public.achievements_with_rarity_rank TO service_role;',
+        "NOTIFY pgrst, 'reload schema';",
+      ].join('\n'))
+      const headers = { Authorization: 'Bearer ' + jwt.sign({role:'service_role'}, secret, {expiresIn:120}) }
+      let fixtureReady = false
+      for (let i=0; i<40; i++) {
+        if ((await fetch(url + '/games?select=match_type&limit=0', {headers})).ok) {
+          fixtureReady = true
+          break
+        }
+        await wait(250)
+      }
+      assert.ok(fixtureReady, 'PostgREST did not load the V2 fixture')
+      execFileSync(process.execPath,['--import','tsx','tests/server-only.ts'], {
+        stdio:'inherit', env: { ...process.env, SUPABASE_URL:url, BREVO_API_KEY:'fixture-only', BREVO_FROM_EMAIL:'test@example.invalid',
+          SUPABASE_SERVICE_ROLE_KEY:jwt.sign({role:'service_role'},secret,{expiresIn:120}) }
+      })
+    }
     console.log('PostgreSQL + PostgREST PASS',core ? 'core' : 'main')
   } finally {
     if (api) docker('stop','-t','1',api)

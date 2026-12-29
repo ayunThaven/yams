@@ -15,9 +15,9 @@ test('game creation rejects missing, invalid and expired cookies before database
   process.env.AUTH_JWT_SECRET = randomUUID()
   const player = { id: randomUUID(), email: 'player@example.invalid' }
   const expired = jwt.sign(player, process.env.AUTH_JWT_SECRET, { expiresIn: -60 })
-  for (const token of ['', 'invalid', expired]) {
+  for (const cookie of ['', 'yams_auth_token=invalid', 'yams_auth_token=' + expired, 'yams_guest_token=invalid']) {
     const req = new NextRequest('http://localhost/api/games', {
-      method: 'POST', headers: { cookie: 'yams_auth_token=' + token }
+      method: 'POST', headers: { cookie }
     })
     assert.equal((await createGame(req)).status, 401)
   }
@@ -38,6 +38,30 @@ test('legacy placeholder is refused even on bcrypt match, fresh passwords work',
   assert.equal(await verifyPassword('test-only', placeholder), false)
 })
 
+
+test('account JWTs preserve the V1 signing format and configuration priority', t => {
+  const priorAuth = process.env.AUTH_JWT_SECRET
+  const priorFallback = process.env.JWT_SECRET
+  t.after(() => {
+    if (priorAuth === undefined) delete process.env.AUTH_JWT_SECRET
+    else process.env.AUTH_JWT_SECRET = priorAuth
+    if (priorFallback === undefined) delete process.env.JWT_SECRET
+    else process.env.JWT_SECRET = priorFallback
+  })
+
+  const user = { id: randomUUID(), email: 'player@example.invalid' }
+  const mainSecret = randomUUID()
+  const fallbackSecret = randomUUID()
+  const accountToken = jwt.sign(user, mainSecret, { expiresIn: 60 })
+  const fallbackToken = jwt.sign(user, fallbackSecret, { expiresIn: 60 })
+
+  process.env.AUTH_JWT_SECRET = mainSecret
+  process.env.JWT_SECRET = fallbackSecret
+  assert.deepEqual(verifyJwtToken(accountToken), user)
+  assert.equal(verifyJwtToken(fallbackToken), null)
+  delete process.env.AUTH_JWT_SECRET
+  assert.deepEqual(verifyJwtToken(fallbackToken), user)
+})
 
 test('a replaced JWT signing key rejects the previous cookie', () => {
   const prior = process.env.AUTH_JWT_SECRET

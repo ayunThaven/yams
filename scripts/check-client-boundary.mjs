@@ -11,7 +11,7 @@ function inspect(file, client) {
     const payload = Buffer.from(match[1], 'base64url').toString('utf8')
     if (/"role"\s*:\s*"service_role"/.test(payload)) error()
   }
-  if (client && /SUPABASE_SERVICE_ROLE_KEY|BACKOFFICE_TOTP_ENCRYPTION_KEY|AUTH_JWT_SECRET|BACKOFFICE_JWT_SECRET|BREVO_API_KEY/.test(contents)) error()
+  if (client && /SUPABASE_SERVICE_ROLE_KEY|BACKOFFICE_TOTP_ENCRYPTION_KEY|AUTH_JWT_SECRET|GUEST_JWT_SECRET|BACKOFFICE_JWT_SECRET|BREVO_API_KEY/.test(contents)) error()
 }
 
 const tracked = execFileSync('git', ['ls-files', '-z'], { encoding: 'utf8' })
