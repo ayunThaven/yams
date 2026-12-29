@@ -7,12 +7,16 @@ async function main() {
   const emailArg = process.argv.find((value) => value.startsWith('--email='))?.slice('--email='.length)
   const baseUrlArg = process.argv.find((value) => value.startsWith('--base-url='))?.slice('--base-url='.length)
   const printLink = process.argv.includes('--print-link')
+  if (printLink && (!process.stdout.isTTY || process.env.NODE_ENV === 'production')) {
+    throw new Error('Affichage réservé à un terminal local hors production')
+  }
   const email = emailArg?.trim().toLowerCase()
   if (!email || !/^\S+@\S+\.\S+$/.test(email)) throw new Error('Usage: npm run backoffice:bootstrap -- --email=admin@example.com [--base-url=http://localhost:3000]')
   const supabase = createAdminClient()
   if (!supabase) throw new Error('Configuration Supabase manquante')
-  const { count } = await supabase.from('backoffice_users').select('id', { count: 'exact', head: true })
-  if ((count ?? 0) > 0) throw new Error('Un compte back-office existe déjà; utilisez la gestion d’équipe.')
+  const { count, error: countError } = await supabase.from('backoffice_users').select('id', { count: 'exact', head: true })
+  if (countError || count === null) throw new Error('Vérification du back-office impossible')
+  if (count > 0) throw new Error('Un compte back-office existe déjà; utilisez la gestion d’équipe.')
 
   const invitationToken = randomToken(32)
   const accessToken = randomToken(32)
@@ -36,7 +40,6 @@ async function main() {
   }
   await sendBackofficeAccessEmail({ to: email, accessUrl: url })
   console.log(`Invitation envoyée à ${email}. Elle expire le ${expiresAt}.`)
-  if (!process.env.SENDGRID_API_KEY) console.log(url)
 }
 
 main().catch((error) => {

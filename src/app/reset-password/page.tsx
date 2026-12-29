@@ -16,8 +16,9 @@ export default function ResetPasswordPage() {
   useEffect(() => {
     if (typeof window === 'undefined') return
 
-    const params = new URLSearchParams(window.location.search)
-    const urlToken = params.get('token') || ''
+    const fragment = new URLSearchParams(window.location.hash.slice(1))
+    const legacyQuery = new URLSearchParams(window.location.search)
+    const urlToken = fragment.get('token') || legacyQuery.get('token') || ''
     setToken(urlToken)
   }, [])
 
@@ -53,8 +54,8 @@ export default function ResetPasswordPage() {
         data.message ||
           '✅ Si un compte existe avec cet email, tu recevras un lien de réinitialisation.'
       )
-    } catch (error) {
-      console.error('Erreur request reset:', error)
+    } catch {
+      console.error('Échec de la demande de réinitialisation.')
       setLoading(false)
       setMessage('❌ Erreur inattendue lors de la demande de réinitialisation.')
     }
@@ -100,8 +101,8 @@ export default function ResetPasswordPage() {
 
       setMessage('✅ Mot de passe mis à jour. Redirection vers la connexion...')
       setTimeout(() => router.push('/login'), 1500)
-    } catch (error) {
-      console.error('Erreur reset password:', error)
+    } catch {
+      console.error('Échec de la réinitialisation.')
       setLoading(false)
       setMessage('❌ Erreur inattendue lors de la réinitialisation.')
     }

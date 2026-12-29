@@ -39,7 +39,7 @@ function compileMjmlTemplate(
     })
     
     if (result.errors && result.errors.length > 0) {
-      console.warn('⚠️ Avertissements lors de la compilation MJML:', result.errors)
+      console.warn('⚠️ Avertissements lors de la compilation MJML:', result.errors.length)
     }
     
     html = result.html

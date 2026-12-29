@@ -7,7 +7,11 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 export async function POST(request: NextRequest) {
   try {
-    if (!await allowAuthAttempt(request, 'register')) {
+    const limit = await allowAuthAttempt(request, 'register')
+    if (limit === 'unavailable') {
+      return NextResponse.json({ error: 'Service indisponible.' }, { status: 503 })
+    }
+    if (limit === 'limited') {
       return NextResponse.json({ error: 'Trop de tentatives. Réessaie plus tard.' }, { status: 429 })
     }
 

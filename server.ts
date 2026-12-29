@@ -28,17 +28,11 @@ import { setupDisconnectHandlers } from './src/server/socketDisconnectHandlers'
 // ID unique du serveur généré au démarrage pour détecter les redémarrages
 const SERVER_RESTART_ID = Date.now().toString()
 
-// Récupérer le client Supabase Admin
-const supabase = createAdminClient()
-
 // Configuration Next.js
 const dev = process.env.NODE_ENV !== 'production'
 // En production (Docker), utiliser 0.0.0.0 pour accepter les connexions externes
 const hostname = process.env.HOSTNAME || (dev ? 'localhost' : '0.0.0.0')
 const port = parseInt(process.env.PORT || '3000', 10)
-
-const app = next({ dev, hostname, port })
-const handle = app.getRequestHandler()
 
 /**
  * Reset in-memory resources only. Active games are restored from snapshots.
@@ -52,7 +46,26 @@ async function cleanupOnStartup() {
 /**
  * Initialisation et démarrage du serveur
  */
-app.prepare().then(async () => {
+async function startServer() {
+  // A paused instance accepts the platform TCP check without starting Next,
+  // Socket.IO, or background work that can touch the database.
+  if (process.env.YAMS_MAINTENANCE_MODE === 'true') {
+    const paused = createServer((_req, res) => {
+      res.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' })
+      res.end('Maintenance en cours.')
+    })
+    paused.listen(port, hostname, () => {
+      const address = paused.address()
+      if (address && typeof address !== 'string') console.info('Maintenance HTTP active on port', address.port)
+    })
+    return
+  }
+
+  const supabase = createAdminClient()
+  const app = next({ dev, hostname, port })
+  const handle = app.getRequestHandler()
+  await app.prepare()
+
   // Nettoyage au démarrage
   await cleanupOnStartup()
 
@@ -61,8 +74,8 @@ app.prepare().then(async () => {
     try {
       const parsedUrl = parse(req.url!, true)
       await handle(req, res, parsedUrl)
-    } catch (err) {
-      console.error('Error occurred handling', req.url, err)
+    } catch {
+      console.error('Erreur lors du traitement de la requête HTTP.')
       res.statusCode = 500
       res.end('internal server error')
     }
@@ -127,4 +140,6 @@ app.prepare().then(async () => {
   server.listen(port, hostname, () => {
     // Serveur démarré
   })
-})
+}
+
+void startServer()

@@ -1,10 +1,8 @@
 'use client';
 
 import { ThemeProvider } from "next-themes"
-import { createContext, useCallback, useContext, useEffect, useState, useMemo } from "react"
+import { createContext, useCallback, useContext, useEffect, useState } from "react"
 import { UserProfile } from "@/types/user"
-import { createClient } from "@/lib/supabase/browser"
-import { SupabaseClient } from "@supabase/supabase-js"
 
 type AuthUser = {
   id: string
@@ -16,7 +14,6 @@ type SupabaseContextType = {
   userProfile: UserProfile | null
   isLoading: boolean
   refreshUserProfile: () => Promise<void>
-  supabase: SupabaseClient
 }
 
 const AUTH_ME_CACHE_KEY = 'yams_auth_me_cache'
@@ -38,7 +35,6 @@ export default function Providers({ children }: { children: React.ReactNode }) {
   const [isLoading, setIsLoading] = useState(true)
   
   // Créer le client Supabase une seule fois
-  const supabase = useMemo(() => createClient(), [])
 
   const readCachedAuthAndProfile = useCallback(() => {
     if (typeof window === 'undefined') return null
@@ -132,7 +128,7 @@ export default function Providers({ children }: { children: React.ReactNode }) {
   }, [fetchAuthAndProfile, readCachedAuthAndProfile])
 
   return (
-    <SupabaseContext.Provider value={{ user, userProfile, isLoading, refreshUserProfile, supabase }}>
+    <SupabaseContext.Provider value={{ user, userProfile, isLoading, refreshUserProfile }}>
       <ThemeProvider 
         attribute="data-theme" 
         defaultTheme="yams" 

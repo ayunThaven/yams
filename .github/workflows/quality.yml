@@ -25,7 +25,9 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
       - run: npm test
+      - run: node scripts/test-server-only.mjs
       - run: npm run build
+      - run: node scripts/check-client-boundary.mjs
       - run: npm run build:server
 
   docker:

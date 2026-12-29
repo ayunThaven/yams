@@ -6,7 +6,7 @@
 
 import bcrypt from 'bcryptjs'
 import jwt from 'jsonwebtoken'
-import { randomUUID } from 'crypto'
+import { createHash, randomUUID } from 'crypto'
 import { createAdminClient } from './supabase/admin'
 
 const JWT_EXPIRES_IN_SECONDS = 60 * 60 * 4 // 4h
@@ -51,6 +51,8 @@ export async function hashPassword(password: string): Promise<string> {
 }
 
 export async function verifyPassword(password: string, hash: string): Promise<boolean> {
+  // Migration 013 used a shared placeholder. Require the existing email reset flow.
+  if (createHash('sha256').update(hash).digest('hex') === 'a62e6128d062015f0335f79a9413ca135dd9481ce692b8e1bf5745ae6f7861d6') return false
   return bcrypt.compare(password, hash)
 }
 
@@ -74,8 +76,8 @@ export function verifyJwtToken(token: string): AuthUser | null {
   try {
     const decoded = jwt.verify(token, secret) as AuthUser
     return decoded
-  } catch (error) {
-    console.error('[JWT] Erreur lors de la vérification du token:', error)
+  } catch {
+    console.error('[JWT] Erreur lors de la vérification du token:')
     return null
   }
 }
@@ -101,7 +103,7 @@ export async function registerUser(params: RegisterParams): Promise<{
     .maybeSingle()
 
   if (existingError) {
-    console.error('Erreur vérification email existant:', existingError)
+    console.error('Erreur vérification email existant:')
     throw new Error('Erreur lors de la vérification de l’email')
   }
   if (existing) {
@@ -135,7 +137,7 @@ export async function registerUser(params: RegisterParams): Promise<{
     .single()
 
   if (createUserError || !createdUser) {
-    console.error('Erreur création profil users:', createUserError)
+    console.error('Erreur création profil users:')
     throw new Error('Impossible de créer le profil utilisateur')
   }
 
@@ -152,7 +154,7 @@ export async function registerUser(params: RegisterParams): Promise<{
     .single()
 
   if (createAuthError || !createdAuth) {
-    console.error('Erreur création auth_local_users:', createAuthError)
+    console.error('Erreur création auth_local_users:')
     // Nettoyer le profil users créé si l'auth échoue
     await supabase.from('users').delete().eq('id', userId)
     throw new Error('Impossible de créer le compte utilisateur')
@@ -169,7 +171,7 @@ export async function registerUser(params: RegisterParams): Promise<{
     .single()
 
   if (tokenError || !tokenRow) {
-    console.error('Erreur création token de vérification:', tokenError)
+    console.error('Erreur création token de vérification:')
     throw new Error('Erreur lors de la génération du lien de confirmation')
   }
 
@@ -195,7 +197,7 @@ export async function authenticateUser(email: string, password: string): Promise
     .maybeSingle()
 
   if (error) {
-    console.error('Erreur récupération utilisateur auth_local_users:', error)
+    console.error('Erreur récupération utilisateur auth_local_users:')
     throw new Error('Erreur lors de la connexion')
   }
 
@@ -255,7 +257,7 @@ export async function confirmEmailToken(token: string): Promise<AuthUser> {
     .eq('token', token)
 
   if (updateError) {
-    console.error('Erreur mise à jour token vérification:', updateError)
+    console.error('Erreur mise à jour token vérification:')
   }
 
   const { data: authUser, error: authError } = await supabase
@@ -266,7 +268,7 @@ export async function confirmEmailToken(token: string): Promise<AuthUser> {
     .single()
 
   if (authError || !authUser) {
-    console.error('Erreur mise à jour email_verified:', authError)
+    console.error('Erreur mise à jour email_verified:')
     throw new Error('Erreur lors de la confirmation de votre email')
   }
 
@@ -281,7 +283,7 @@ export async function getUserProfileById(userId: string) {
   const { data, error } = await supabase.from('users').select('*').eq('id', userId).single()
 
   if (error) {
-    console.error('Erreur récupération profil utilisateur:', error)
+    console.error('Erreur récupération profil utilisateur:')
     throw new Error('Impossible de récupérer le profil utilisateur')
   }
 

@@ -46,7 +46,7 @@ async function sendEmail(params: {
   })
 
   if (!response.ok) {
-    throw new Error(`Brevo a refusé l'envoi (${response.status}): ${await response.text()}`)
+    throw new Error(`Brevo a refusé l'envoi (${response.status})`)
   }
 }
 
@@ -58,7 +58,7 @@ export async function sendConfirmationEmail(params: {
 
   // Vérifier que Brevo est configuré
   if (!BREVO_API_KEY) {
-    console.warn('⚠️ BREVO_API_KEY non configurée. Les emails seront simplement logués en console.')
+    console.warn('⚠️ BREVO_API_KEY non configurée. Envoi désactivé.')
     return
   }
 
@@ -74,8 +74,8 @@ Si tu n'es pas à l'origine de cette inscription, tu peux ignorer cet email.`
   let html: string
   try {
     html = compileConfirmationTemplate(confirmationUrl)
-  } catch (error) {
-    console.error('❌ Erreur lors de la compilation du template MJML:', error)
+  } catch {
+    console.error('Erreur de compilation MJML')
     // Fallback vers un HTML simple en cas d'erreur
     html = `
       <div style="font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; line-height: 1.6;">
@@ -102,7 +102,7 @@ export async function sendPasswordResetEmail(params: {
 
   // Vérifier que Brevo est configuré
   if (!BREVO_API_KEY) {
-    console.warn('⚠️ BREVO_API_KEY non configurée. Les emails seront simplement logués en console.')
+    console.warn('⚠️ BREVO_API_KEY non configurée. Envoi désactivé.')
     return
   }
 
@@ -118,8 +118,8 @@ Si tu n'es pas à l'origine de cette demande, tu peux ignorer cet email.`
   let html: string
   try {
     html = compilePasswordResetTemplate(resetUrl)
-  } catch (error) {
-    console.error('❌ Erreur lors de la compilation du template MJML:', error)
+  } catch {
+    console.error('Erreur de compilation MJML')
     // Fallback vers un HTML simple en cas d'erreur
     html = `
       <div style="font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; line-height: 1.6;">
@@ -130,19 +130,13 @@ Si tu n'es pas à l'origine de cette demande, tu peux ignorer cet email.`
     `
   }
 
-  try {
-    await sendEmail({ to, subject, text, html })
-  } catch (error) {
-    console.error('❌ Erreur lors de l\'envoi de l\'email de réinitialisation:', error)
-    throw error
-  }
+  await sendEmail({ to, subject, text, html })
 }
 
 export async function sendBackofficeAccessEmail(params: { to: string; accessUrl: string }) {
   const { to, accessUrl } = params
   if (!SENDGRID_API_KEY) {
-    console.warn(`Lien d'accès back-office pour ${to}: ${accessUrl}`)
-    return
+    throw new Error('BREVO_API_KEY manquante')
   }
   await sgMail.send({
     to,

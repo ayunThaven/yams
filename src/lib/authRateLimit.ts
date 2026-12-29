@@ -40,7 +40,7 @@ export async function allowAuthAttempt(
   })
 
   if (error) {
-    console.error('[AUTH] Rate-limit RPC unavailable:', error.message)
+    console.error('[AUTH] Rate-limit RPC unavailable:', error.code)
     return 'unavailable'
   }
   return data === true ? 'allowed' : 'limited'
