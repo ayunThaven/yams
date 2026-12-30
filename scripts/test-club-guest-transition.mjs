@@ -1,6 +1,6 @@
 // All connections are created by this script and use disposable Docker instances.
 import assert from 'node:assert/strict'
-import { execFileSync, spawn } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -24,13 +24,15 @@ const known = JSON.parse(delta.match(/expected constant jsonb := '([^']+)'/)[1])
 const workspace = mkdtempSync(joinPath(tmpdir(),'yams-club-guest-cli-'))
 
 function runCli(...args) {
-  try {
-    return execFileSync(cli, ['--workdir',workspace,...args], {
-      encoding:'utf8', env:{...process.env, SUPABASE_ACCESS_TOKEN:'', SUPABASE_DB_PASSWORD:'', SUPABASE_YES:''},
-    })
-  } catch (error) {
-    throw new Error(String(error.stdout || error.stderr || 'Supabase CLI failed').replaceAll(containerPassword,'[fixture password]'))
+  const { stdout, stderr, status, error } = spawnSync(cli, ['--workdir',workspace,...args], {
+    encoding: 'utf8', env: {...process.env, SUPABASE_ACCESS_TOKEN:'', SUPABASE_DB_PASSWORD:'', SUPABASE_YES:''},
+  })
+  // The CLI can print a successful dry-run plan to stderr.
+  const output = [stdout, stderr].filter(Boolean).join('\n')
+  if (status !== 0 || error) {
+    throw new Error((output || error?.message || 'Supabase CLI failed').replaceAll(containerPassword, '[fixture password]'))
   }
+  return args[0] === '--version' ? stdout : output
 }
 const containerPassword = randomUUID()
 let container
