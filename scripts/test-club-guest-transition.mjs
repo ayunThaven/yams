@@ -15,8 +15,8 @@ const read = file => readFileSync(file, 'utf8')
 const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8' }).trim()
 const cli = process.env.CLUB_GUEST_SUPABASE_CLI || 'supabase'
 const migrations = readdirSync('supabase/migrations').filter(x => x.endsWith('.sql')).sort()
-assert.deepEqual(migrations, ['20261229121906_post_hotfix_baseline.sql', '20261229121911_club_guest.sql'])
-const [baseFile, deltaFile] = migrations
+assert.deepEqual(migrations, ['20261229121906_post_hotfix_baseline.sql', '20261229121911_club_guest.sql', '20261230140000_game_transaction_integrity.sql'])
+const [baseFile, deltaFile, integrityFile] = migrations
 const catalog = read('tests/sql/post_hotfix_catalog.sql')
 const delta = read('supabase/migrations/' + deltaFile)
 const baseline = read('supabase/migrations/' + baseFile)
@@ -51,7 +51,7 @@ const digest = name => psql(name, [
   'SELECT md5(coalesce(string_agg(v, chr(10) ORDER BY v COLLATE "C"),\'\')) FROM ' +
   '(SELECT (to_jsonb(t)' + added.map(c => " - '" + c + "'").join('') + ')::text AS v FROM public.' + table + ' t) s;'
 ).join('\n'))
-const active = ['20261229121906','20261229121911']
+const active = migrations.map(file => file.slice(0, 14))
 const versions = name => psql(name,'SELECT version FROM supabase_migrations.schema_migrations ORDER BY version;').split('\n')
 const owner = '10000000-0000-4000-8000-000000000001'
 const syntheticBase = 'club_base'
@@ -115,7 +115,7 @@ try {
   assert.deepEqual(schema(syntheticRestore),known)
   assert.deepEqual(versions(syntheticRestore),[active[0]])
   const planB = runCli('db','push',cliname(syntheticRestore),'--skip-vault','--dry-run')
-  assert.ok(planB.includes(deltaFile) && !planB.includes(baseFile))
+  assert.ok(planB.includes(deltaFile) && planB.includes(integrityFile) && !planB.includes(baseFile))
   psql(syntheticRestore,'ALTER TABLE public.games ALTER COLUMN max_players SET DEFAULT 5;')
   assert.throws(() => runCli('db','push',cliname(syntheticRestore),'--skip-vault','--yes'),
     err => err.message.includes('Unexpected post-Hotfix catalog groups'))
@@ -191,7 +191,7 @@ try {
   // is metadata-only in both directions. Never rerun a committed delta.
   runCli('migration','repair',active[1],'--status','reverted',cliname(syntheticBase),'--yes')
   assert.deepEqual(schema(syntheticBase),targetCatalog)
-  assert.deepEqual(versions(syntheticBase),[active[0]])
+  assert.deepEqual(versions(syntheticBase),[active[0],active[2]])
   runCli('migration','repair',active[1],'--status','applied',cliname(syntheticBase),'--yes')
   assert.deepEqual(versions(syntheticBase),active)
   assert.deepEqual(schema(syntheticBase),targetCatalog)
@@ -223,6 +223,9 @@ try {
       password_reset_is_usable:{p_token:randomUUID()},
       consume_password_reset:{p_token:randomUUID(),p_password_hash:'synthetic-only'},
       finalize_game:{p_game_id:'none',p_results:[]},
+      commit_game_transition:{p_game_id:'none',p_state:{},p_expected_version:0,p_turn_expires_at:null,p_kind:'start',p_action:null},
+      reconcile_game_transition:{p_game_id:'none',p_expected_version:0,p_mutation_id:randomUUID()},
+      finalize_game_transition:{p_game_id:'none',p_results:[],p_reason:'completed'},
     }
     for (const [name,args] of Object.entries(rpcs)) {
       const response = await fetch(root+'/rpc/'+name,{method:'POST',headers:headers(role),body:JSON.stringify(args)})

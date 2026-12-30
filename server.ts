@@ -19,7 +19,8 @@ import { createAdminClient } from './src/lib/supabase/admin'
 import { clearAllGames } from './src/server/gameManager'
 import { restoreGameState } from './src/server/gameManager'
 import { GameRepository } from './src/server/gameRepository'
-import { startTurnTimerWithCallbacks } from './src/server/timerUtils'
+import { armTurnTimer } from './src/server/timerUtils'
+import { resumeGameFinalization } from './src/server/gameCompletion'
 import { createAuthMiddleware } from './src/server/socketAuthMiddleware'
 import { setupRoomHandlers } from './src/server/socketRoomHandlers'
 import { setupGameHandlers } from './src/server/socketGameHandlers'
@@ -62,6 +63,8 @@ async function startServer() {
   }
 
   const supabase = createAdminClient()
+  if (!supabase) throw new Error('Supabase indisponible.')
+  const snapshots = await new GameRepository(supabase).loadActive()
   const app = next({ dev, hostname, port })
   const handle = app.getRequestHandler()
   await app.prepare()
@@ -97,24 +100,16 @@ async function startServer() {
   // Stocker l'état des rooms (si la partie est démarrée ou non)
   const roomStates = new Map<string, { started: boolean }>()
 
-  // Vérifier que supabase est disponible
-  if (!supabase) {
-    console.error('[SERVER] ERREUR CRITIQUE: Supabase non disponible')
-    console.error('[SERVER] Vérifiez vos variables d\'environnement SUPABASE_SERVICE_ROLE_KEY')
-    process.exit(1)
-  }
-
-  try {
-    const snapshots = await new GameRepository(supabase).loadActive()
-    for (const snapshot of snapshots) {
-      restoreGameState(snapshot.state)
-      roomStates.set(snapshot.gameId, { started: snapshot.state.gameStatus === 'playing' })
-      if (snapshot.state.gameStatus === 'playing') {
-        void startTurnTimerWithCallbacks(io, supabase, snapshot.gameId, snapshot.turnExpiresAt ?? undefined)
-      }
+  for (const snapshot of snapshots) {
+    const { state, gameId, turnExpiresAt } = snapshot
+    if (state.gameStatus === 'waiting') continue
+    restoreGameState(state)
+    roomStates.set(gameId, { started: true })
+    if (state.gameStatus === 'playing') armTurnTimer(io, supabase, state, turnExpiresAt ?? undefined)
+    else if (state.finishReason && state.finalizationPending) resumeGameFinalization(io, supabase, gameId)
+    else if (!state.finishReason) {
+      console.warn('[SERVER] Snapshot terminal sans motif vérifiable', gameId)
     }
-  } catch (error) {
-    console.error('[SERVER] Impossible de restaurer les parties actives:', error)
   }
 
   // Gestionnaires de connexion Socket.IO
@@ -132,7 +127,7 @@ async function startServer() {
 
     // Configurer les gestionnaires d'événements
     setupRoomHandlers(io, socket, roomStates, supabase)
-    setupGameHandlers(io, socket, roomStates, supabase)
+    setupGameHandlers(io, socket, supabase)
     setupDisconnectHandlers(io, socket, roomStates, supabase)
   })
 
@@ -142,4 +137,7 @@ async function startServer() {
   })
 }
 
-void startServer()
+void startServer().catch(error => {
+  console.error('[SERVER] Démarrage interrompu:', error)
+  process.exitCode = 1
+})

@@ -1,4 +1,4 @@
-# Copy as supabase/config.toml in a dedicated CLI 3.8.0 workdir with only the two active migrations.
+# Copy as supabase/config.toml in a dedicated CLI 3.8.0 workdir with the active migrations only.
 project_id = "yams-club-guest-transition"
 
 [db]

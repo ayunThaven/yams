@@ -3,17 +3,17 @@
  * Gère join_room, leave_room, start_game
  */
 
-import { getIdentityKey, getPlayerIdentity, isGameOwner } from '@/lib/playerIdentity'
+import { getIdentityKey, getPlayerIdentity, isGameOwner, matchesIdentity } from '@/lib/playerIdentity'
 import { getSocketPlayerIdentity, ensureGamePlayer } from './playerIdentity'
 import { canPlayMatchType } from './ratingService'
 import { trackEvent } from '@/lib/analytics'
 import { Server, Socket } from 'socket.io'
 import { SupabaseClient } from '@supabase/supabase-js'
-import { getGameState, initializeGame } from './gameManager'
-import { startTurnTimerWithCallbacks } from './timerUtils'
+import { createGameState } from './gameManager'
+import { armTurnTimer, setTurnDeadline } from './timerUtils'
 import { GameRepository } from './gameRepository'
-import { restoreGameState } from './gameStateManager'
-import { updateGameStatus } from './gameDbUtils'
+import { getGameState, restoreGameState } from './gameStateManager'
+import { serializeGame } from './gameTransactions'
 import { verifyGameExists, verifyNotAlreadyInWaitingRoom, verifyCanReconnectToGame, fetchUserAvatar } from './roomSecurityHelpers'
 import { handlePlayerReconnection } from './roomReconnectionHelpers'
 import { isValidRoomId } from './socketValidation'
@@ -21,20 +21,6 @@ import { unlockActionAchievement } from './gameFinalization'
 
 type Player = { id: string; name: string; userId?: string; guestSessionId?: string; gamePlayerId?: string; isHost?: boolean; avatar?: string; ready?: boolean }
 type RoomState = { started: boolean }
-
-async function hydrateGameAvatars(roomId: string, supabase: SupabaseClient): Promise<void> {
-  const gameState = getGameState(roomId)
-  const userIds = gameState?.players.flatMap((player) => player.userId ? [player.userId] : []) ?? []
-  if (userIds.length === 0) return
-
-  const { data, error } = await supabase.from('users').select('id, avatar_url').in('id', userIds)
-  if (error || !data) return
-
-  const avatars = new Map(data.map((user) => [user.id, user.avatar_url]))
-  gameState?.players.forEach((player) => {
-    if (player.userId) player.avatar = avatars.get(player.userId) || player.avatar
-  })
-}
 
 // Stocke les timers de compte à rebours par room
 const joinQueues = new Map<string, Promise<void>>()
@@ -80,56 +66,23 @@ export function setupRoomHandlers(
    * Lance réellement la partie après le compte à rebours
    */
   async function startGame(roomId: string) {
-    // Éviter les doubles démarrages
-    const existingState = roomStates.get(roomId)
-    if (existingState?.started) {
-      return
-    }
-
-    // Marquer que la partie a démarré
-    roomStates.set(roomId, { started: true })
-
-    // Récupérer les joueurs
-    const players = getPlayersInRoom(io, roomId)
-
-    // Récupérer la variante depuis la base de données
-    let variant: 'classic' | 'descending' | 'ascending' = 'classic'
-    try {
-      const { data, error } = await supabase
-        .from('games')
-        .select('variant')
-        .eq('id', roomId)
-        .single()
-
-      if (!error && data) {
-        variant = data.variant || 'classic'
-      }
-    } catch (err) {
-      console.error('[GAME] Erreur lors de la récupération de la variante:', err)
-    }
-
-    // Initialiser l'état du jeu avec la variante
-    const gameState = initializeGame(roomId, players, variant)
-
-    // Persist the first snapshot before broadcasting the start.
-    await new GameRepository(supabase).save(gameState)
-    const status = await updateGameStatus(supabase, roomId, 'in_progress')
-    if (!status.success) throw new Error(status.error)
-
-
-    // Émettre l'événement de démarrage
-    trackEvent('game_started', { gameId: roomId, playerCount: players.length })
-    io.to(roomId).emit('game_started', gameState)
-
-    // Annoncer le début du premier tour
-    io.to(roomId).emit('system_message', '🎯 Début du tour 1')
-
-    // Annoncer quel joueur commence
-    const firstPlayer = gameState.players[0]
-    io.to(roomId).emit('system_message', `C'est au tour de ${firstPlayer.name}`)
-
-    // Démarrer le timer pour le premier tour
-    startTurnTimerWithCallbacks(io, supabase, roomId)
+    await serializeGame(roomId, async () => {
+      if (roomStates.get(roomId)?.started) return
+      const { data, error } = await supabase.from('games').select('variant,status').eq('id', roomId).single()
+      if (error || data?.status !== 'waiting') throw new Error('Partie indisponible.')
+      const players = getPlayersInRoom(io, roomId)
+      if (players.length < 2 || !players.some(p => p.isHost) || players.some(p => !p.gamePlayerId || (!p.isHost && !p.ready))) return
+      const candidate = createGameState(roomId, players, data.variant || 'classic')
+      setTurnDeadline(candidate)
+      await new GameRepository(supabase).save(candidate, { kind: 'start' })
+      restoreGameState(candidate)
+      roomStates.set(roomId, { started: true })
+      trackEvent('game_started', { gameId: roomId, playerCount: players.length })
+      io.to(roomId).emit('game_started', getGameState(roomId))
+      io.to(roomId).emit('system_message', '🎯 Début du tour 1')
+      io.to(roomId).emit('system_message', `C'est au tour de ${candidate.players[0].name}`)
+      armTurnTimer(io, supabase, candidate)
+    })
   }
 
   /**
@@ -225,7 +178,10 @@ export function setupRoomHandlers(
     } else {
       if (!getGameState(roomId)) {
         const stored = await new GameRepository(supabase).load(roomId)
-        if (stored) restoreGameState(stored)
+        if (stored) {
+          restoreGameState(stored)
+          roomStates.set(roomId, { started: true })
+        }
       }
       // Partie en cours : vérifier que l'utilisateur fait partie de cette partie (reconnexion légitime)
       const canReconnect = verifyCanReconnectToGame(roomId, identity, socket)
@@ -243,7 +199,10 @@ export function setupRoomHandlers(
         socket.emit('error', { message: 'Ce pseudo invité est déjà utilisé dans ce lobby. Changez de pseudo depuis Jouer.' })
         return
       }
-      const gamePlayerId = await ensureGamePlayer(supabase, roomId, { ...identity, playerName })
+      const gamePlayerId = isGameStarted
+        ? getGameState(roomId)?.players.find(player => matchesIdentity(player, identity))?.gamePlayerId
+        : await ensureGamePlayer(supabase, roomId, { ...identity, playerName })
+      if (!gamePlayerId) throw new Error('Participant indisponible.')
       socket.data.memberships ??= {}
       socket.data.memberships[roomId] = { gamePlayerId, isHost: isGameOwner(game, identity), ready: false }
     } catch (error) {
@@ -267,13 +226,13 @@ export function setupRoomHandlers(
     trackEvent('game_joined', { gameId: roomId, playerKind: identity.kind })
 
     // The owner created the game; only another participant is joining it.
-    if (userId) {
+    if (userId && !isGameStarted) {
       const { data: game } = await supabase
         .from('games')
         .select('owner')
         .eq('id', roomId)
         .maybeSingle()
-      if (!isGameStarted && game && game.owner !== userId) {
+      if (game && game.owner !== userId) {
         await unlockActionAchievement(supabase, userId, 'join_game')
       }
     }
@@ -286,10 +245,7 @@ export function setupRoomHandlers(
 
     if (isGameStarted) {
       // La partie est en cours : gérer la reconnexion
-      await hydrateGameAvatars(roomId, supabase)
       handlePlayerReconnection(io, socket, roomId, identity, playerName, socket.data.avatar)
-      const restored = getGameState(roomId)
-      if (restored) await new GameRepository(supabase).save(restored)
     } else {
       // La partie n'a pas démarré : envoyer la room_update
       io.to(roomId).emit('room_update', {
@@ -302,7 +258,7 @@ export function setupRoomHandlers(
   socket.on('join_room', (roomId: string) => {
     if (!isValidRoomId(roomId)) { socket.emit('error', { message: 'Code invalide.' }); return }
     const previous = joinQueues.get(roomId) ?? Promise.resolve()
-    const next = previous.catch(() => undefined).then(() => joinRoom(roomId)).catch(() => { socket.emit('error', { message: 'Impossible de rejoindre la partie.' }) })
+    const next = previous.catch(() => undefined).then(() => roomStates.get(roomId)?.started ? joinRoom(roomId) : serializeGame(roomId, () => joinRoom(roomId))).catch(() => { socket.emit('error', { message: 'Impossible de rejoindre la partie.' }) })
     joinQueues.set(roomId, next)
     void next.finally(() => { if (joinQueues.get(roomId) === next) joinQueues.delete(roomId) })
   })

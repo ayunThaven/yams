@@ -74,6 +74,8 @@ export interface GameState {
   variant: GameVariant // Type de partie : classique, montante ou descendante
   turnTimeLeft?: number // Temps restant pour le tour actuel en secondes
   turnStartTime?: number // Timestamp de début du tour
+  finishReason?: GameEndReason
+  finalizationPending?: boolean
 }
 
 export interface RollDiceAction {

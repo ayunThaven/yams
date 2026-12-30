@@ -2,10 +2,11 @@ import { SupabaseClient } from '@supabase/supabase-js'
 
 import { Achievement } from '@/types/achievement'
 import { GameEndReason, GameState, PlayerGameState } from '@/types/game'
-import { UserProfile } from '@/types/user'
+
 import { countYamsInScoreSheet } from '@/lib/userStats'
 import { trackEvent } from '@/lib/analytics'
-import { getFinalizationAchievementIds } from './achievementRules'
+import { getFinalizationAchievementIds, type FinalizationAchievementContext } from './achievementRules'
+import { confirmFinalizationVersion } from './gameRepository'
 
 type PersistedResult = {
   game_player_id?: string
@@ -20,9 +21,11 @@ type PersistedResult = {
   reason?: GameEndReason
 }
 
+type AchievementContext = Pick<FinalizationAchievementContext, 'profile' | 'leaderboardRank'>
 type FinalizationResponse = {
-  processed_user_ids?: string[]
-  first_completion?: boolean
+  context: Record<string, AchievementContext>
+  version: number
+  first_completion: boolean
 }
 
 function toPersistedResults(gameState: GameState, reason: GameEndReason): PersistedResult[] {
@@ -59,6 +62,7 @@ async function unlockAchievement(
     p_achievement_id: achievementId,
   })
 
+  if (error?.code === '23505') return null
   if (error) throw new Error(`Achievement ${achievementId}: ${error.message}`)
   if (data !== true) return null
 
@@ -74,7 +78,8 @@ async function unlockAchievement(
 async function unlockFinalizationAchievements(
   supabase: SupabaseClient,
   gameState: GameState,
-  results: PersistedResult[]
+  results: PersistedResult[],
+  context: FinalizationResponse['context']
 ): Promise<Record<string, Achievement[]>> {
   const unlockedByUser: Record<string, Achievement[]> = {}
 
@@ -82,24 +87,12 @@ async function unlockFinalizationAchievements(
     const userId = result.user_id
     if (!userId) continue
 
-    const { data: profile, error } = await supabase
-      .from('users')
-      .select('*')
-      .eq('id', userId)
-      .maybeSingle()
-
-    if (error) throw new Error(`Profile ${userId}: ${error.message}`)
-    if (!profile) throw new Error(`Profile ${userId} is missing`)
-
-    const userProfile = profile as UserProfile
-    const leaderboardRank = userProfile.parties_jouees >= 5
-      ? await getLeaderboardRank(supabase, userId)
-      : null
+    const inputs = context[userId]
+    if (!inputs) throw new Error(`Missing frozen achievement inputs for ${userId}`)
     const candidateIds = getFinalizationAchievementIds({
       result,
-      profile: userProfile,
       variant: gameState.variant,
-      leaderboardRank,
+      ...inputs,
     })
 
     const unlocked = await Promise.all(
@@ -111,38 +104,24 @@ async function unlockFinalizationAchievements(
   return unlockedByUser
 }
 
-async function getLeaderboardRank(supabase: SupabaseClient, userId: string): Promise<number | null> {
-  const { data, error } = await supabase
-    .from('leaderboard')
-    .select('id')
-    .gte('parties_jouees', 5)
-    .order('taux_victoire', { ascending: false })
-    .order('serie_victoires_actuelle', { ascending: false })
-    .order('parties_jouees', { ascending: false })
-    .order('nombre_yams_realises', { ascending: false })
-    .limit(5)
-
-  if (error) throw new Error(`Leaderboard rank: ${error.message}`)
-  if (!data) return null
-  const index = data.findIndex((row) => row.id === userId)
-  return index === -1 ? null : index + 1
-}
-
 export async function finalizeGame(
   supabase: SupabaseClient,
   gameState: GameState,
-  reason: GameEndReason = 'completed'
+  reason: GameEndReason
 ): Promise<{ success: boolean; achievements: Record<string, Achievement[]>; error?: string }> {
   const results = toPersistedResults(gameState, reason)
-  const { data, error } = await supabase.rpc('finalize_game', {
+  const { data, error } = await supabase.rpc('finalize_game_transition', {
     p_game_id: gameState.roomId,
     p_results: results,
-  })
+    p_reason: reason,
+  }).abortSignal(AbortSignal.timeout(10000))
 
   if (error) {
     return { success: false, achievements: {}, error: error.message }
   }
 
+  const receipt = data as FinalizationResponse
+  confirmFinalizationVersion(gameState.roomId, receipt.version)
   try {
     // Replay achievements from canonical rows even when this RPC inserted no
     // new result. An earlier attempt may have failed after the SQL commit.
@@ -152,9 +131,9 @@ export async function finalizeGame(
       .eq('game_id', gameState.roomId)
     if (readError) throw new Error(readError.message)
     const achievements = await unlockFinalizationAchievements(
-      supabase, gameState, (storedResults ?? []) as PersistedResult[]
+      supabase, gameState, (storedResults ?? []) as PersistedResult[], receipt.context
     )
-    if ((data as FinalizationResponse | null)?.first_completion) {
+    if (receipt.first_completion) {
       trackEvent('game_completed', { gameId: gameState.roomId, reason })
     }
     return { success: true, achievements }

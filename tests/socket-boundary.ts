@@ -12,13 +12,19 @@ import { setupGameHandlers } from '../src/server/socketGameHandlers'
 import { clearAllTimers } from '../src/server/timerManager'
 import { CATEGORY_ORDER, getNextCategory } from '../src/lib/variantLogic'
 
-function receive<T>(socket: Socket, event: string) {
+function receive<T>(socket: Socket, event: string, matches: (value: T) => boolean = () => true) {
   return new Promise<T>((resolve, reject) => {
-    const timeout = setTimeout(() => reject(new Error('Timeout waiting for ' + event)), 20000)
-    socket.once(event, value => {
+    const listener = (value: T) => {
+      if (!matches(value)) return
       clearTimeout(timeout)
+      socket.off(event, listener)
       resolve(value)
-    })
+    }
+    const timeout = setTimeout(() => {
+      socket.off(event, listener)
+      reject(new Error('Timeout waiting for ' + event))
+    }, 20000)
+    socket.on(event, listener)
   })
 }
 
@@ -29,7 +35,7 @@ export async function play(db: SupabaseClient, roomId: string, ownerToken: strin
   io.use(createAuthMiddleware('fixture'))
   io.on('connection', socket => {
     setupRoomHandlers(io, socket, rooms, db)
-    setupGameHandlers(io, socket, rooms, db)
+    setupGameHandlers(io, socket, db)
     setupDisconnectHandlers(io, socket, rooms, db)
   })
   await new Promise<void>(resolve => http.listen(0, '127.0.0.1', resolve))
@@ -85,10 +91,11 @@ export async function play(db: SupabaseClient, roomId: string, ownerToken: strin
         const socket = turn.id === host.id ? host : player
         const scoreCategory = CATEGORY_ORDER.descending.find(key => turn.scoreSheet[key] === null)
         assert.ok(scoreCategory)
-        const roll = receive<GameState>(socket, 'game_update')
+        const roll = receive<GameState>(socket, 'game_update', update => update.rollsLeft === 2)
         socket.emit('roll_dice', roomId)
         await roll
-        const score = receive<GameState>(socket, 'game_update')
+        const score = receive<GameState>(socket, 'game_update', update =>
+          Number.isInteger(update.players.find(p => p.gamePlayerId === turn.gamePlayerId)?.scoreSheet[scoreCategory]))
         socket.emit('choose_score', { roomId, category: scoreCategory })
         currentState = await score
       }

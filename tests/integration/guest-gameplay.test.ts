@@ -6,11 +6,17 @@ import type { GameVariant, PlayerIdentity, ScoreCategory } from '@/types/game'
 import { setupRoomHandlers } from '@/server/socketRoomHandlers'
 import { setupGameHandlers } from '@/server/socketGameHandlers'
 import { setupDisconnectHandlers } from '@/server/socketDisconnectHandlers'
-import { clearAllGames, getGameState, initializeGame } from '@/server/gameManager'
+import { clearAllGames, getGameState, createGameState, restoreGameState } from '@/server/gameManager'
 import { getIdentityKey } from '@/lib/playerIdentity'
 import { canChooseCategory } from '@/lib/variantLogic'
 import { GameRepository } from '@/server/gameRepository'
 import { handleTimerExpiredAndRestart } from '@/server/timerUtils'
+
+function initializeGame(...args: Parameters<typeof createGameState>) {
+  const state = createGameState(...args)
+  restoreGameState(state)
+  return state
+}
 
 const settle = () => new Promise<void>(resolve => setImmediate(resolve))
 type Handler = (...args: unknown[]) => unknown
@@ -42,7 +48,8 @@ function harness(roomId: string, owner: PlayerIdentity, variant: GameVariant = '
       }
       return query
     },
-    async rpc(name: string, args: Record<string, unknown>) {
+    rpc(name: string, args: Record<string, unknown>) {
+      const promise = (async () => {
       if (name === 'join_casual_game' || name === 'ensure_user_game_player') {
         const key = args.p_user_id ? `USER:${args.p_user_id}` : `GUEST:${args.p_guest_session_id}`
         let player = players.get(key)
@@ -52,16 +59,18 @@ function harness(roomId: string, owner: PlayerIdentity, variant: GameVariant = '
         }
         return { data: player.id, error: null }
       }
-      if (name === 'save_game_snapshot' || name === 'record_player_score_action_and_snapshot') {
-        if (name.startsWith('record_')) {
-          const player = [...players.values()].find(p => p.id === args.p_game_player_id)!
-          scores.push({ ...args, user_id: player.userId })
+      if (name === 'commit_game_transition') {
+        if (args.p_kind === 'start') game.status = 'in_progress'
+        if (args.p_kind === 'score') {
+          const action = args.p_action as { gamePlayerId: string }
+          const player = [...players.values()].find(p => p.id === action.gamePlayerId)!
+          scores.push({ ...action, p_game_player_id: player.id, user_id: player.userId })
         }
         const version = (snapshots.get(roomId)?.version ?? 0) + 1
         snapshots.set(roomId, { state: JSON.parse(JSON.stringify(args.p_state)), version })
         return { data: version, error: null }
       }
-      if (name === 'finalize_game') {
+      if (name === 'finalize_game_transition') {
         for (const row of args.p_results as Record<string, unknown>[]) {
           const player = [...players.values()].find(p => p.id === row.game_player_id)!
           if (!results.has(player.id)) {
@@ -70,7 +79,10 @@ function harness(roomId: string, owner: PlayerIdentity, variant: GameVariant = '
           }
         }
         game.status = 'finished'
-        return { data: { first_completion: true }, error: null }
+        const stored = snapshots.get(roomId)!
+        stored.version++
+        const context = Object.fromEntries([...updatedUsers].map(id => [id, { profile: { level: 1, parties_jouees: 1, parties_gagnees: 0, serie_victoires_actuelle: 0 }, leaderboardRank: null }]))
+        return { data: { first_completion: true, version: stored.version, context }, error: null }
       }
       if (name === 'record_player_game_result') {
         const player = [...players.values()].find(p => p.id === args.p_game_player_id)!
@@ -79,6 +91,8 @@ function harness(roomId: string, owner: PlayerIdentity, variant: GameVariant = '
       }
       if (name === 'unlock_achievement') { achievements.push(args.p_user_id as string); return { data: false, error: null } }
       throw new Error(`Unexpected RPC ${name}`)
+      })()
+      return Object.assign(promise, { abortSignal: () => promise })
     },
   } as unknown as SupabaseClient
   const io = {
@@ -99,7 +113,7 @@ function harness(roomId: string, owner: PlayerIdentity, variant: GameVariant = '
     }
     const asSocket = socket as unknown as Socket
     setupRoomHandlers(io, asSocket, roomStates, supabase)
-    setupGameHandlers(io, asSocket, roomStates, supabase)
+    setupGameHandlers(io, asSocket, supabase)
     setupDisconnectHandlers(io, asSocket, roomStates, supabase)
     return { ...socket, asSocket, events, send: async (event: string, value?: unknown) => { await handlers.get(event)?.(value); await settle() } }
   }

@@ -1,13 +1,13 @@
 // Gestionnaire de l'état des parties côté serveur
 
-import { matchesIdentity } from '@/lib/playerIdentity'
-import type { PlayerIdentity } from '@/types/game'
+
+
 import { GameState, ScoreCategory, GameVariant, ScoreSheet } from '../types/game'
 import { calculateScore, calculateTotalScore, createEmptyScoreSheet, isScoreSheetComplete } from '../lib/yamsLogic'
 import { canChooseCategory } from '../lib/variantLogic'
 import { createDice, rollUnlockedDice } from './diceManager'
-import { getGameState, setGameState, deleteGameState, clearAllGames as clearAllGameStates, restoreGameState } from './gameStateManager'
-import { startTurnTimer, clearTurnTimer, clearAllTimers } from './timerManager'
+import { getGameState, deleteGameState, clearAllGames as clearAllGameStates, restoreGameState } from './gameStateManager'
+import { clearTurnTimer, clearAllTimers } from './timerManager'
 
 /**
  * Nettoie tous les gestionnaires de jeu (utilisé au redémarrage du serveur)
@@ -18,31 +18,13 @@ export function clearAllGames(): void {
 }
 
 // Ré-exporter pour compatibilité
-export { getGameState, startTurnTimer, clearTurnTimer }
+export { getGameState }
 export { restoreGameState }
-
-/**
- * Met à jour le socket.id d'un joueur (reconnexion)
- * @param roomId - ID de la partie
- * @param userId - UUID de l'utilisateur
- * @param newSocketId - Nouveau socket.id
- */
-export function updatePlayerSocketId(roomId: string, identity: PlayerIdentity | string, newSocketId: string, avatar?: string): boolean {
-  const game = getGameState(roomId)
-  if (!game) return false
-
-  const player = game.players.find(p => matchesIdentity(p, typeof identity === 'string' ? { kind: 'USER', userId: identity } : identity))
-  if (!player) return false
-
-  player.id = newSocketId
-  if (avatar) player.avatar = avatar
-  return true
-}
 
 /**
  * Initialise une nouvelle partie
  */
-export function initializeGame(
+export function createGameState(
   roomId: string, 
   players: { id: string; name: string; userId?: string; guestSessionId?: string; gamePlayerId?: string; avatar?: string }[],
   variant: GameVariant = 'classic'
@@ -51,7 +33,7 @@ export function initializeGame(
   
   const gameState: GameState = {
     roomId,
-    players: players.sort(() => Math.random() - 0.5).map(p => ({
+    players: [...players].sort(() => Math.random() - 0.5).map(p => ({
       id: p.id,
       name: p.name,
       userId: p.userId,
@@ -73,30 +55,28 @@ export function initializeGame(
     variant,
   }
   
-  setGameState(roomId, gameState)
   return gameState
 }
 
 /**
  * Lance les dés (sauf ceux qui sont verrouillés)
  */
-export function rollDice(roomId: string, playerId: string): GameState | null {
-  const game = getGameState(roomId)
-  if (!game) return null
+export function rollDice(game: GameState, playerId: string): GameState | null {
   
   // Vérifier que c'est le tour du joueur
+  if (game.gameStatus !== 'playing') return null
   const currentPlayer = game.players[game.currentPlayerIndex]
   if (currentPlayer.id !== playerId) {
-    return game
+    return null
   }
   
   // Vérifier que le joueur n'a pas abandonné
   if (currentPlayer.abandoned) {
-    return game
+    return null
   }
   
   if (game.rollsLeft <= 0) {
-    return game
+    return null
   }
   
   // Lancer uniquement les dés non verrouillés
@@ -109,19 +89,19 @@ export function rollDice(roomId: string, playerId: string): GameState | null {
 /**
  * Verrouille/déverrouille un dé
  */
-export function toggleDieLock(roomId: string, playerId: string, dieIndex: number): GameState | null {
-  const game = getGameState(roomId)
-  if (!game || dieIndex < 0 || dieIndex >= 5) return null
+export function toggleDieLock(game: GameState, playerId: string, dieIndex: number): GameState | null {
+  if (dieIndex < 0 || dieIndex >= 5) return null
   
   // Vérifier que c'est le tour du joueur
+  if (game.gameStatus !== 'playing') return null
   const currentPlayer = game.players[game.currentPlayerIndex]
   if (currentPlayer.id !== playerId) {
-    return game
+    return null
   }
   
   // Vérifier que le joueur n'a pas abandonné
   if (currentPlayer.abandoned) {
-    return game
+    return null
   }
   
   game.dice[dieIndex].locked = !game.dice[dieIndex].locked
@@ -133,30 +113,26 @@ export function toggleDieLock(roomId: string, playerId: string, dieIndex: number
  * Choisit une catégorie de score et passe au joueur suivant
  */
 export function chooseScore(
-  roomId: string, 
+  game: GameState,
   playerId: string, 
   category: ScoreCategory
 ): GameState | null {
-  const game = getGameState(roomId)
-  if (!game) return null
   
+  if (game.gameStatus !== 'playing') return null
   const currentPlayer = game.players[game.currentPlayerIndex]
   if (currentPlayer.id !== playerId) {
-    return game
+    return null
   }
   
   // Vérifier que le joueur n'a pas abandonné
   if (currentPlayer.abandoned) {
-    return game
+    return null
   }
   
   // Vérifier que la catégorie peut être choisie selon la variante
   if (!canChooseCategory(game.variant, category, currentPlayer.scoreSheet)) {
-    return game
+    return null
   }
-  
-  // Nettoyer le timer du tour actuel
-  clearTurnTimer(roomId)
   
   // Calculer et enregistrer le score
   const diceValues = game.dice.map(d => d.value)
@@ -205,12 +181,11 @@ export function chooseScore(
 /**
  * Marque un joueur comme ayant abandonné
  */
-export function removePlayer(roomId: string, playerId: string): GameState | null {
-  const game = getGameState(roomId)
-  if (!game) return null
+export function removePlayer(game: GameState, playerId: string): GameState | null {
+  if (game.gameStatus !== 'playing') return null
   
   const playerIndex = game.players.findIndex(p => p.id === playerId)
-  if (playerIndex === -1) return game
+  if (playerIndex === -1 || game.players[playerIndex].abandoned) return null
   
   const player = game.players[playerIndex]
   
@@ -222,13 +197,11 @@ export function removePlayer(roomId: string, playerId: string): GameState | null
   
   if (activePlayers.length === 0) {
     // Plus personne, partie annulée
-    clearTurnTimer(roomId)
     game.gameStatus = 'finished'
     game.winner = null
     return game
   } else if (activePlayers.length === 1) {
     // Un seul joueur reste, il gagne
-    clearTurnTimer(roomId)
     game.gameStatus = 'finished'
     game.winner = activePlayers[0].name
     return game
@@ -236,7 +209,6 @@ export function removePlayer(roomId: string, playerId: string): GameState | null
     // 2+ joueurs restent, passer au prochain joueur actif
     if (playerIndex === game.currentPlayerIndex) {
       // Si c'était le tour du joueur qui abandonne, passer au suivant
-      clearTurnTimer(roomId)
       game.currentPlayerIndex = getNextActivePlayerIndex(game)
       // Réinitialiser les dés pour le prochain joueur
       game.dice = createDice()
@@ -261,33 +233,6 @@ function getNextActivePlayerIndex(game: GameState): number {
   }
   
   return nextIndex
-}
-
-/**
- * Alias pour getGameState (pour compatibilité)
- */
-export function getGame(roomId: string): GameState | null {
-  return getGameState(roomId)
-}
-
-/**
- * Supprime une partie
- */
-export function deleteGame(roomId: string): void {
-  deleteGameState(roomId)
-}
-
-/**
- * Réinitialise les dés pour un nouveau tour
- */
-export function resetDiceForNewTurn(roomId: string): GameState | null {
-  const game = getGameState(roomId)
-  if (!game) return null
-  
-  game.dice = createDice()
-  game.rollsLeft = 3
-  
-  return game
 }
 
 /**
@@ -325,7 +270,7 @@ function findBestAvailableCategory(diceValues: number[], scoreSheet: ScoreSheet,
  * Gère l'expiration du timer : choisit automatiquement le meilleur score
  * Retourne l'état du jeu mis à jour ainsi que la catégorie et le score choisis
  */
-export function handleTimerExpired(roomId: string): {
+export function handleTimerExpired(game: GameState): {
   gameState: GameState
   category: ScoreCategory
   score: number
@@ -337,9 +282,8 @@ export function handleTimerExpired(roomId: string): {
   totalAfter: number
   yamsFace: number | null
 } | null {
-  const game = getGameState(roomId)
-  if (!game) return null
   
+  if (game.gameStatus !== 'playing') return null
   const currentPlayer = game.players[game.currentPlayerIndex]
   const playerName = currentPlayer.name
   const turnNumber = game.turnNumber
@@ -362,7 +306,7 @@ export function handleTimerExpired(roomId: string): {
   const scoreValue = calculateScore(bestCategory, diceValues)
 
   // Choisir automatiquement le meilleur score
-  const updatedGameState = chooseScore(roomId, currentPlayer.id, bestCategory)
+  const updatedGameState = chooseScore(game, currentPlayer.id, bestCategory)
   
   if (!updatedGameState) return null
   
@@ -385,5 +329,5 @@ export function handleTimerExpired(roomId: string): {
  */
 export function deleteGameAndTimers(roomId: string): void {
   clearTurnTimer(roomId)
-  deleteGame(roomId)
+  deleteGameState(roomId)
 }

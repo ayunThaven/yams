@@ -121,6 +121,7 @@ async function verify(core) {
       run([
         'DROP VIEW public.achievements_with_rarity_rank;',
         ...v2Fixtures.map(file => read(directory + file)),
+        read('supabase/migrations/20261230140000_game_transaction_integrity.sql'),
         'GRANT SELECT ON public.achievements_with_rarity_rank TO service_role;',
         "NOTIFY pgrst, 'reload schema';",
       ].join('\n'))

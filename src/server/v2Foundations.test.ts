@@ -29,15 +29,16 @@ test('a failed achievement can be retried without applying the result and XP twi
   let storedResult: Record<string, unknown> | null = null
 
   const supabase = {
-    rpc: async (name: string, args: Record<string, unknown>) => {
-      if (name === 'finalize_game') {
+    rpc: (name: string, args: Record<string, unknown>) => {
+      const promise = (async () => {
+      if (name === 'finalize_game_transition') {
         finalizedCalls += 1
         if (!storedResult) {
           statsApplications += 1
           const input = (args.p_results as Array<Record<string, unknown>>)[0]
           storedResult = { ...input }
         }
-        return { data: { first_completion: finalizedCalls === 1 }, error: null }
+        return { data: { first_completion: finalizedCalls === 1, version: 2, context: { 'user-1': { profile: { level: 1, parties_jouees: 1, parties_gagnees: 1, serie_victoires_actuelle: 1 }, leaderboardRank: null } } }, error: null }
       }
       if (name === 'unlock_achievement') {
         const achievementId = args.p_achievement_id as string
@@ -50,6 +51,8 @@ test('a failed achievement can be retried without applying the result and XP twi
         return { data: first, error: null }
       }
       throw new Error(`Unexpected RPC ${name}`)
+      })()
+      return Object.assign(promise, { abortSignal: () => promise })
     },
     from: (table: string) => ({
       select: () => ({
@@ -70,9 +73,9 @@ test('a failed achievement can be retried without applying the result and XP twi
     }),
   } as unknown as SupabaseClient
 
-  const first = await finalizeGame(supabase, gameState)
+  const first = await finalizeGame(supabase, gameState, 'completed')
   assert.equal(first.success, false)
-  const retry = await finalizeGame(supabase, gameState)
+  const retry = await finalizeGame(supabase, gameState, 'completed')
   assert.equal(retry.success, true)
   assert.equal(finalizedCalls, 2)
   assert.equal(statsApplications, 1)

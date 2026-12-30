@@ -56,14 +56,31 @@ docker run --rm --network none --entrypoint node "$runner" -e '
   for (const path of ["dist/server.js", ".next/BUILD_ID", "public", "package.json", "node_modules/next"]) fs.accessSync(path);
   for (const path of [".git", "src", "scripts", "supabase"]) if (fs.existsSync(path)) throw Error(`Unexpected runtime source: ${path}`);
 '
-# A closed loopback endpoint fails immediately when startup tries restoring games.
-# The real server must still serve health; no Supabase or JWT secret is supplied.
+# Startup requires PostgreSQL to confirm the active snapshot inventory.
+# A loopback-only fixture answers that read inside the networkless container.
 container=$(docker run -d --network none \
   -e NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:9 \
   -e NEXT_PUBLIC_SUPABASE_ANON_KEY=public-docker-validation-only \
-  -e SUPABASE_URL=http://127.0.0.1:9 \
+  -e SUPABASE_URL=http://127.0.0.1:3100 \
   -e SUPABASE_SERVICE_ROLE_KEY=public-docker-validation-only \
-  "$runner")
+  --entrypoint node "$runner" -e '
+    const {createServer} = require("node:http");
+    const {spawn} = require("node:child_process");
+    const fixture = createServer((req, res) => {
+      if (req.method !== "GET" || !req.url.startsWith("/rest/v1/game_snapshots?")) {
+        res.writeHead(404).end();
+        return;
+      }
+      res.writeHead(200, {"Content-Type": "application/json"}).end("[]");
+    });
+    fixture.listen(3100, "127.0.0.1", () => {
+      const child = spawn(process.execPath, ["dist/server.js"], {stdio: "inherit"});
+      child.once("exit", code => {
+        fixture.close();
+        process.exitCode = code ?? 1;
+      });
+    });
+  ')
 if ! docker exec "$container" node -e '
   const deadline = Date.now() + 60000;
   async function poll() {
