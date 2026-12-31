@@ -29,6 +29,7 @@ export class GameControl {
   private http = 0
   private creating = 0
   private io?: Server
+  private transports = new Set<{ close(discard?: boolean): void }>()
   private secret = process.env.YAMS_CONTROL_SECRET ?? ''
   private sha = process.env.RENDER_GIT_COMMIT ?? process.env.YAMS_COMMIT ?? ''
 
@@ -55,7 +56,8 @@ export class GameControl {
     this.io.emit('system_message', row.mode === 'OPEN' ? 'Parties disponibles.' : row.mode === 'DRAINING' ? unavailable : maintenance)
     if (row.mode === 'MAINTENANCE') {
       this.io.disconnectSockets(true)
-      this.io.engine.close()
+      // Close transports without shutting down the WebSocket listener used on reopen.
+      for (const transport of this.transports) transport.close(true)
     }
     console.info('[CONTROL]', this.instance, this.sha, this.gate)
   }
@@ -76,6 +78,11 @@ export class GameControl {
 
   attach(io: Server) {
     this.io = io
+    io.engine.on("connection", transport => {
+      this.transports.add(transport)
+      transport.once("close", () => this.transports.delete(transport))
+      if (this.closed) transport.close(true)
+    })
     const poll = async () => {
       try { await this.refresh() } catch { console.warn('[CONTROL] Stockage indisponible') }
       setTimeout(poll, 3000).unref()

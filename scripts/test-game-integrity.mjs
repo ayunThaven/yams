@@ -677,6 +677,8 @@ async function drainEnd(players, id) {
   await control('OPEN')
   const reopened = await connect(players[0])
   reopened.disconnect()
+  const reopenedPolling = await connect(players[1], app, 'polling')
+  reopenedPolling.disconnect()
   assert.equal((await actions(id)).length, 26)
   results.D12 = { cancelThenStart: true, reopened: true, staleCommandDenied: true }
 }
