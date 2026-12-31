@@ -18,6 +18,7 @@ import { Server as IOServer } from 'socket.io'
 import { createAdminClient } from './src/lib/supabase/admin'
 import { clearAllGames } from './src/server/gameManager'
 import { restoreGameState } from './src/server/gameManager'
+import { GameControl } from './src/server/gameControl'
 import { GameRepository } from './src/server/gameRepository'
 import { armTurnTimer } from './src/server/timerUtils'
 import { resumeGameFinalization } from './src/server/gameCompletion'
@@ -64,7 +65,9 @@ async function startServer() {
 
   const supabase = createAdminClient()
   if (!supabase) throw new Error('Supabase indisponible.')
-  const snapshots = await new GameRepository(supabase).loadActive()
+  const control = new GameControl(supabase)
+  await control.refresh()
+  const snapshots = control.closed ? [] : await new GameRepository(supabase).loadActive()
   const app = next({ dev, hostname, port })
   const handle = app.getRequestHandler()
   await app.prepare()
@@ -75,8 +78,10 @@ async function startServer() {
   // Créer le serveur HTTP
   const server = createServer(async (req, res) => {
     try {
-      const parsedUrl = parse(req.url!, true)
-      await handle(req, res, parsedUrl)
+      await control.handle(req, res, async () => {
+        const parsedUrl = parse(req.url!, true)
+        await handle(req, res, parsedUrl)
+      })
     } catch {
       console.error('Erreur lors du traitement de la requête HTTP.')
       res.statusCode = 500
@@ -87,6 +92,7 @@ async function startServer() {
   // Initialiser Socket.IO
   const io = new IOServer(server, {
     path: '/api/socket',
+    allowRequest: (_req, accept) => accept(control.closed ? 'Maintenance en cours.' : null, !control.closed),
     // Configuration pour Docker/production
     pingTimeout: 60000, // 60s avant de considérer la connexion morte
     pingInterval: 25000, // Ping toutes les 25s pour maintenir la connexion
@@ -95,6 +101,7 @@ async function startServer() {
   })
 
   // Middleware d'authentification Socket.IO
+  control.attach(io)
   io.use(createAuthMiddleware(SERVER_RESTART_ID))
 
   // Stocker l'état des rooms (si la partie est démarrée ou non)
@@ -114,6 +121,7 @@ async function startServer() {
 
   // Gestionnaires de connexion Socket.IO
   io.on('connection', (socket) => {
+    if (control.closed || !socket.connected) { socket.disconnect(true); return }
     // Envoyer l'ID de session serveur au client
     socket.emit('server_restart_id', SERVER_RESTART_ID)
 

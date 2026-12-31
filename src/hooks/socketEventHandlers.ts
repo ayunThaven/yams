@@ -110,7 +110,8 @@ export function setupErrorListeners(
   })
 
   // Erreur générale
-  socket.on('error', (data: { message: string }) => {
+  socket.on('error', (data: { message: string; temporary?: boolean }) => {
+    if (data.temporary) { alert(data.message); return }
     logger.error('Erreur:', data.message)
     
     // Déconnecter et nettoyer le socket

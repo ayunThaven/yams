@@ -4,6 +4,8 @@ import type { GameState } from '../types/game'
 const games = new Map<string, GameState>()
 const connections = new Map<string, Map<string, { id: string; avatar?: string }>>()
 
+export function confirmedGames() { return [...games.values()] }
+
 export function getGameState(roomId: string): GameState | null {
   const state = games.get(roomId)
   if (!state) return null

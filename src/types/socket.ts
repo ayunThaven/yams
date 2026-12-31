@@ -18,7 +18,7 @@ export interface ServerToClientEvents {
   countdown_started: (initialSeconds: number) => void
   countdown_tick: (remainingSeconds: number) => void
   dice_rolled: () => void
-  error: (data: { message: string }) => void
+  error: (data: { message: string; temporary?: boolean }) => void
   game_ended: (data: { winner: string | null; reason: string; message: string }) => void
   game_not_found: (data: { message: string }) => void
   game_started: (initialState: GameState) => void

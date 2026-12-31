@@ -65,6 +65,7 @@ export async function POST(request: NextRequest) {
       .select()
       .single()
 
+    if (error?.code === 'PT503') return NextResponse.json({ error: 'Nouvelles parties temporairement indisponibles.' }, { status: 503 })
     if (error) {
       console.error('[API/GAMES] Erreur insertion:', error)
       return NextResponse.json(

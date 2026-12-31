@@ -7,6 +7,7 @@ import { io as connect, type Socket } from 'socket.io-client'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { GameState } from '../src/types/game'
 import { createAuthMiddleware } from '../src/server/socketAuthMiddleware'
+import { setAdmissions } from '@/server/admissions'
 import { setupRoomHandlers } from '../src/server/socketRoomHandlers'
 import { setupGameHandlers } from '../src/server/socketGameHandlers'
 import { clearAllTimers } from '../src/server/timerManager'
@@ -34,6 +35,7 @@ export async function play(db: SupabaseClient, roomId: string, ownerToken: strin
   const rooms = new Map()
   io.use(createAuthMiddleware('fixture'))
   io.on('connection', socket => {
+    setAdmissions(true)
     setupRoomHandlers(io, socket, rooms, db)
     setupGameHandlers(io, socket, db)
     setupDisconnectHandlers(io, socket, rooms, db)

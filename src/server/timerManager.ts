@@ -1,4 +1,5 @@
 
+export function turnTimersCount() { return turnTimers.size }
 const turnTimers = new Map<string, { timeout: NodeJS.Timeout; interval: NodeJS.Timeout }>()
 
 export const TURN_DURATION = 90

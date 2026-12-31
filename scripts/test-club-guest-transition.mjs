@@ -15,7 +15,7 @@ const read = file => readFileSync(file, 'utf8')
 const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8' }).trim()
 const cli = process.env.CLUB_GUEST_SUPABASE_CLI || 'supabase'
 const migrations = readdirSync('supabase/migrations').filter(x => x.endsWith('.sql')).sort()
-assert.deepEqual(migrations, ['20261229121906_post_hotfix_baseline.sql', '20261229121911_club_guest.sql', '20261230140000_game_transaction_integrity.sql'])
+assert.deepEqual(migrations, ['20261229121906_post_hotfix_baseline.sql', '20261229121911_club_guest.sql', '20261230140000_game_transaction_integrity.sql', '20261231120000_game_drain.sql'])
 const [baseFile, deltaFile, integrityFile] = migrations
 const catalog = read('tests/sql/post_hotfix_catalog.sql')
 const delta = read('supabase/migrations/' + deltaFile)
@@ -115,7 +115,7 @@ try {
   assert.deepEqual(schema(syntheticRestore),known)
   assert.deepEqual(versions(syntheticRestore),[active[0]])
   const planB = runCli('db','push',cliname(syntheticRestore),'--skip-vault','--dry-run')
-  assert.ok(planB.includes(deltaFile) && planB.includes(integrityFile) && !planB.includes(baseFile))
+  assert.ok(planB.includes(deltaFile) && planB.includes(integrityFile) && planB.includes(migrations[3]) && !planB.includes(baseFile))
   psql(syntheticRestore,'ALTER TABLE public.games ALTER COLUMN max_players SET DEFAULT 5;')
   assert.throws(() => runCli('db','push',cliname(syntheticRestore),'--skip-vault','--yes'),
     err => err.message.includes('Unexpected post-Hotfix catalog groups'))
@@ -191,7 +191,7 @@ try {
   // is metadata-only in both directions. Never rerun a committed delta.
   runCli('migration','repair',active[1],'--status','reverted',cliname(syntheticBase),'--yes')
   assert.deepEqual(schema(syntheticBase),targetCatalog)
-  assert.deepEqual(versions(syntheticBase),[active[0],active[2]])
+  assert.deepEqual(versions(syntheticBase),[active[0],active[2],active[3]])
   runCli('migration','repair',active[1],'--status','applied',cliname(syntheticBase),'--yes')
   assert.deepEqual(versions(syntheticBase),active)
   assert.deepEqual(schema(syntheticBase),targetCatalog)
@@ -212,13 +212,14 @@ try {
     return data ? JSON.parse(data) : null
   }
   for (const [role, denied] of [['anon',401],['authenticated',403]]) {
-    for (const relation of ['achievements','achievements_with_rarity_rank','auth_local_users','auth_rate_limits',
+    for (const relation of ['game_operation','achievements','achievements_with_rarity_rank','auth_local_users','auth_rate_limits',
       'email_verification_tokens','game_players','game_results','game_score_actions','game_snapshots','games',
       'guest_sessions','leaderboard','password_reset_tokens','user_achievements','users']) {
       const response = await fetch(root+'/'+relation+'?limit=0',{headers:headers(role)})
       assert.equal(response.status,denied,role+'/'+relation)
     }
     const rpcs = {
+      control_game_operation:{p_revision:0,p_target:'OPEN',p_memory:{}},
       join_casual_game:{p_game_id:'none',p_user_id:owner,p_guest_session_id:null,p_player_name:'Fixture'},
       password_reset_is_usable:{p_token:randomUUID()},
       consume_password_reset:{p_token:randomUUID(),p_password_hash:'synthetic-only'},
@@ -233,6 +234,8 @@ try {
     }
   }
 
+  assert.equal((await json('/rpc/control_game_operation',{p_revision:0,p_target:null,p_memory:{}})).mode,'MAINTENANCE')
+  psql(syntheticRestore,"UPDATE public.game_operation SET mode='OPEN'")
   const reset = psql(syntheticRestore,'SELECT token FROM public.password_reset_tokens WHERE user_id=\''+owner+'\';')
   assert.equal(await json('/rpc/password_reset_is_usable',{p_token:reset}),true)
   const contenders = await Promise.all(['synthetic-a','synthetic-b'].map(value => bcrypt.hashSync(value,10)).map(p_password_hash =>

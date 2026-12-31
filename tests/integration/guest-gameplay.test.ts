@@ -3,6 +3,7 @@ import test from 'node:test'
 import type { Server, Socket } from 'socket.io'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { GameVariant, PlayerIdentity, ScoreCategory } from '@/types/game'
+import { setAdmissions } from '@/server/admissions'
 import { setupRoomHandlers } from '@/server/socketRoomHandlers'
 import { setupGameHandlers } from '@/server/socketGameHandlers'
 import { setupDisconnectHandlers } from '@/server/socketDisconnectHandlers'
@@ -112,6 +113,7 @@ function harness(roomId: string, owner: PlayerIdentity, variant: GameVariant = '
       disconnect: () => { socket.connected = false },
     }
     const asSocket = socket as unknown as Socket
+    setAdmissions(true)
     setupRoomHandlers(io, asSocket, roomStates, supabase)
     setupGameHandlers(io, asSocket, supabase)
     setupDisconnectHandlers(io, asSocket, roomStates, supabase)

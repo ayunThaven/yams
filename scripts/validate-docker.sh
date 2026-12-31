@@ -66,7 +66,13 @@ container=$(docker run -d --network none \
   --entrypoint node "$runner" -e '
     const {createServer} = require("node:http");
     const {spawn} = require("node:child_process");
+    process.env.YAMS_CONTROL_SECRET = require("node:crypto").randomBytes(32).toString("hex");
+    process.env.YAMS_COMMIT = "a".repeat(40);
     const fixture = createServer((req, res) => {
+      if (req.url.startsWith("/rest/v1/game_operation?")) {
+        res.writeHead(200, {"Content-Type": "application/json"}).end(JSON.stringify({mode:"OPEN", revision:1, changed_at:new Date().toISOString()}));
+        return;
+      }
       if (req.method !== "GET" || !req.url.startsWith("/rest/v1/game_snapshots?")) {
         res.writeHead(404).end();
         return;

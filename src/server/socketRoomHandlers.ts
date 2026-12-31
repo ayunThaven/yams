@@ -6,6 +6,7 @@
 import { getIdentityKey, getPlayerIdentity, isGameOwner, matchesIdentity } from '@/lib/playerIdentity'
 import { getSocketPlayerIdentity, ensureGamePlayer } from './playerIdentity'
 import { canPlayMatchType } from './ratingService'
+import { admissionTicket, trackRoom, unavailable } from './admissions'
 import { trackEvent } from '@/lib/analytics'
 import { Server, Socket } from 'socket.io'
 import { SupabaseClient } from '@supabase/supabase-js'
@@ -22,7 +23,15 @@ import { unlockActionAchievement } from './gameFinalization'
 type Player = { id: string; name: string; userId?: string; guestSessionId?: string; gamePlayerId?: string; isHost?: boolean; avatar?: string; ready?: boolean }
 type RoomState = { started: boolean }
 
-// Stocke les timers de compte à rebours par room
+export function countdownCount() { return countdownTimers.size }
+export function cancelCountdowns(io: Server) {
+  for (const [id, timer] of countdownTimers) {
+    clearInterval(timer)
+    io.to(id).emit('countdown_cancelled')
+  }
+  countdownTimers.clear()
+}
+
 const joinQueues = new Map<string, Promise<void>>()
 
 const countdownTimers = new Map<string, NodeJS.Timeout>()
@@ -65,13 +74,14 @@ export function setupRoomHandlers(
   /**
    * Lance réellement la partie après le compte à rebours
    */
-  async function startGame(roomId: string) {
+  async function startGame(roomId: string, admitted: () => boolean) {
     await serializeGame(roomId, async () => {
       if (roomStates.get(roomId)?.started) return
       const { data, error } = await supabase.from('games').select('variant,status').eq('id', roomId).single()
       if (error || data?.status !== 'waiting') throw new Error('Partie indisponible.')
       const players = getPlayersInRoom(io, roomId)
       if (players.length < 2 || !players.some(p => p.isHost) || players.some(p => !p.gamePlayerId || (!p.isHost && !p.ready))) return
+      if (!admitted()) { io.to(roomId).emit('countdown_cancelled'); return }
       const candidate = createGameState(roomId, players, data.variant || 'classic')
       setTurnDeadline(candidate)
       await new GameRepository(supabase).save(candidate, { kind: 'start' })
@@ -88,7 +98,7 @@ export function setupRoomHandlers(
   /**
    * Rejoindre une room
    */
-  async function joinRoom(roomId: string) {
+  async function joinRoom(roomId: string, admitted: () => boolean) {
     if (!isValidRoomId(roomId)) {
       socket.emit('error', { message: 'Identifiant de partie invalide.' })
       return
@@ -141,6 +151,7 @@ export function setupRoomHandlers(
 
     // SÉCURITÉ : Vérifier avant de rejoindre la room
     if (!isGameStarted) {
+      if (!admitted()) { socket.emit('error', { message: unavailable }); return }
       // Partie pas encore démarrée : vérifier que l'utilisateur n'est pas déjà dans la waiting room
       const canJoin = verifyNotAlreadyInWaitingRoom(io, roomId, identity, socket.id, socket, getPlayersInRoom)
       if (!canJoin) return
@@ -199,6 +210,7 @@ export function setupRoomHandlers(
         socket.emit('error', { message: 'Ce pseudo invité est déjà utilisé dans ce lobby. Changez de pseudo depuis Jouer.' })
         return
       }
+      if (!isGameStarted && !admitted()) { socket.emit('error', { message: unavailable }); return }
       const gamePlayerId = isGameStarted
         ? getGameState(roomId)?.players.find(player => matchesIdentity(player, identity))?.gamePlayerId
         : await ensureGamePlayer(supabase, roomId, { ...identity, playerName })
@@ -212,6 +224,7 @@ export function setupRoomHandlers(
 
     // Rejoindre la room (seulement après toutes les vérifications)
     if (!socket.connected) return
+    if (!isGameStarted && !admitted()) { socket.emit('error', { message: unavailable }); return }
     if (isGameStarted) {
       for (const previous of getPlayersInRoom(io, roomId)) {
         const otherIdentity = getPlayerIdentity(previous)
@@ -257,8 +270,13 @@ export function setupRoomHandlers(
   }
   socket.on('join_room', (roomId: string) => {
     if (!isValidRoomId(roomId)) { socket.emit('error', { message: 'Code invalide.' }); return }
+    const admitted = admissionTicket()
     const previous = joinQueues.get(roomId) ?? Promise.resolve()
-    const next = previous.catch(() => undefined).then(() => roomStates.get(roomId)?.started ? joinRoom(roomId) : serializeGame(roomId, () => joinRoom(roomId))).catch(() => { socket.emit('error', { message: 'Impossible de rejoindre la partie.' }) })
+    const next = trackRoom(!roomStates.get(roomId)?.started, async () => {
+      await previous.catch(() => undefined)
+      if (roomStates.get(roomId)?.started) return joinRoom(roomId, admitted)
+      return serializeGame(roomId, () => joinRoom(roomId, admitted))
+    }).catch(() => { socket.emit('error', { message: 'Impossible de rejoindre la partie.' }) })
     joinQueues.set(roomId, next)
     void next.finally(() => { if (joinQueues.get(roomId) === next) joinQueues.delete(roomId) })
   })
@@ -267,7 +285,7 @@ export function setupRoomHandlers(
   /**
    * Mettre à jour le nombre maximum de joueurs (owner seulement)
    */
-  socket.on('update_max_players', async (payload: { roomId: string; maxPlayers: number }) => {
+  socket.on('update_max_players', async (payload: { roomId: string; maxPlayers: number }) => trackRoom(false, async () => {
     const { roomId, maxPlayers } = payload ?? {}
     if (!isValidRoomId(roomId) || !Number.isInteger(maxPlayers)) {
       socket.emit('error', { message: 'Paramètres de partie invalides.' })
@@ -340,7 +358,7 @@ export function setupRoomHandlers(
       console.error('[ROOM] Exception update_max_players:', err)
       socket.emit('error', { message: 'Erreur inattendue lors de la mise à jour.' })
     }
-  })
+  }))
 
   /**
    * Marquer un joueur comme prêt ou non prêt (toggle)
@@ -381,7 +399,9 @@ export function setupRoomHandlers(
   /**
    * Lancer un compte à rebours avant le début de la partie
    */
-  socket.on('start_countdown', async (roomId: string) => {
+  socket.on('start_countdown', (roomId: string) => trackRoom(true, async () => {
+    const admitted = admissionTicket()
+    if (!admitted()) { socket.emit('error', { message: unavailable }); return }
     if (!isValidRoomId(roomId)) {
       socket.emit('error', { message: 'Identifiant de partie invalide.' })
       return
@@ -433,6 +453,7 @@ export function setupRoomHandlers(
       return
     }
 
+    if (!admitted()) { socket.emit('error', { message: unavailable }); return }
     const TOTAL_SECONDS = 10
     let remaining = TOTAL_SECONDS
 
@@ -462,7 +483,7 @@ export function setupRoomHandlers(
       countdownTimers.delete(roomId)
 
       // Lance la partie
-      try { await startGame(roomId) } catch (error) {
+      try { await trackRoom(true, () => startGame(roomId, admitted)) } catch (error) {
         console.error('[ROOM] Start failed:', error)
         roomStates.delete(roomId)
         io.to(roomId).emit('error', { message: 'Impossible de démarrer la partie.' })
@@ -470,7 +491,7 @@ export function setupRoomHandlers(
     }, 1000)
 
     countdownTimers.set(roomId, interval)
-  })
+  }))
 
   /**
    * Quitter une room (avant que la partie démarre)

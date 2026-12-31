@@ -19,6 +19,7 @@ const DISCONNECT_GRACE_PERIOD = 60000
 
 // Map pour stocker les timers de déconnexion en attente
 // Key: roomId-userId, Value: NodeJS.Timeout
+export function disconnectTimersCount() { return disconnectTimers.size }
 const disconnectTimers = new Map<string, NodeJS.Timeout>()
 
 /**

@@ -1,7 +1,7 @@
 
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
+import { createHmac, randomBytes, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
@@ -12,6 +12,10 @@ import { io } from 'socket.io-client'
 
 const read = file => readFileSync(file, 'utf8')
 const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8' }).trim()
+const secret = randomBytes(32).toString('hex')
+const sha = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
+const transitions = []
+let holdCreate, releaseCreate, storageDown
 const keySecret = randomUUID()
 const accountSecret = randomUUID()
 const guestSecret = randomUUID()
@@ -91,6 +95,11 @@ async function proxy(incoming, outgoing) {
     outgoing.writeHead(503).end()
     return
   }
+  if (storageDown && path.startsWith('/game_operation?')) return outgoing.writeHead(503).end()
+  if (holdCreate && path.startsWith('/games?') && incoming.method === 'POST') {
+    holdCreate = false
+    await new Promise(resolve => { releaseCreate = resolve })
+  }
   const affected = rule && path === '/rpc/' + rule.rpc && rule.predicate(body && JSON.parse(body))
   if (affected && !rule.used) {
     const fault = rule
@@ -129,7 +138,7 @@ function inject(rpc, mode, predicate = () => true) {
   return rule
 }
 
-async function start(port) {
+async function start(port, operatorSecret = secret) {
   if (!port) {
     const temporary = createServer()
     port = await listen(temporary)
@@ -139,7 +148,7 @@ async function start(port) {
     PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, NODE_ENV: 'production',
     HOSTNAME: '127.0.0.1', PORT: String(port), NEXT_TELEMETRY_DISABLED: '1',
     SUPABASE_URL: 'http://127.0.0.1:' + gateway.address().port, SUPABASE_SERVICE_ROLE_KEY: key,
-    AUTH_JWT_SECRET: accountSecret, GUEST_JWT_SECRET: guestSecret,
+    YAMS_CONTROL_SECRET: operatorSecret, YAMS_COMMIT: sha, AUTH_JWT_SECRET: accountSecret, GUEST_JWT_SECRET: guestSecret,
   }
   if (baseline) assert.ok(!existsSync(baseline + '/.env') && !existsSync(baseline + '/.env.local'))
   const child = spawn(process.execPath, ['dist/server.js'], { cwd: baseline, env, stdio: ['ignore', 'pipe', 'pipe'] })
@@ -261,7 +270,7 @@ function visibleScore(state, player, category = 'ones') {
 }
 
 async function lockRow(id, table = 'game_snapshots') {
-  assert.match(id, /^[0-9A-F]{8}$/)
+  assert.match(id, /^[0-9A-Z]{8}$/)
   assert.ok(['games', 'game_snapshots'].includes(table))
   const child = spawn('docker', ['exec', '-i', container, 'psql', '-X', '-v', 'ON_ERROR_STOP=1', '-U', 'postgres', '-Atq'])
   const exit = once(child, 'close')
@@ -543,7 +552,136 @@ async function finishCases() {
   results.T09.timeout = 'timeout'
 }
 
-async function fullGame(variant, guests) {
+async function control(action = 'STATUS', expected = 200, server = app, state) {
+  const prior = state ?? (action === 'STATUS' ? {} : await control('STATUS', 200, server))
+  const command = [action, prior.instance ?? '-', prior.revision ?? '-', Date.now()].join('.')
+  const response = await fetch(server.origin + '/_ops/game', { method: 'POST', headers: {
+    'x-yams-command': command, 'x-yams-signature': createHmac('sha256', secret).update(command).digest('hex'),
+  } })
+  const data = await response.json()
+  assert.equal(response.status, expected, JSON.stringify(data))
+  if (expected === 200 && action !== 'STATUS') {
+    assert.equal(data.mode, action)
+    transitions.push(data)
+  }
+  return data
+}
+
+async function drainLobby(players, id, host, player) {
+  const create = (server = app) => fetch(server.origin + '/api/games', {
+    method: 'POST', headers: { Origin: server.origin, cookie: players[0].cookie, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ variant: 'classic' }),
+  })
+  for (const headers of [{}, { 'x-yams-signature': 'bad' }, ...players.map(p => ({ cookie: p.cookie }))]) {
+    const response = await fetch(app.origin + '/_ops/game', { method: 'POST', headers })
+    assert.equal(response.status, 403)
+    assert.deepEqual(await response.json(), { error: 'Accès refusé.' })
+  }
+  results.D13 = { denied: 4, status: 403 }
+  const initial = await control()
+  storageDown = true
+  try { assert.equal((await create()).status, 503) } finally { storageDown = false }
+  await control()
+  await control('MAINTENANCE', 409)
+  const countdown = next(host, 'countdown_started')
+  host.emit('start_countdown', id)
+  await countdown
+  const cancelled = next(host, 'countdown_cancelled')
+  holdCreate = true
+  const pending = create()
+  await until(() => releaseCreate, 'creation pending')
+  const drain = await control('DRAINING')
+  await cancelled
+  assert.equal(drain.instance, initial.instance)
+  assert.ok(!app.output.includes(secret))
+  assert.equal(drain.local.admissions, 1)
+  const refused = await control('MAINTENANCE', 409)
+  assert.ok(refused.reasons.includes('admissions'))
+  releaseCreate()
+  assert.equal((await pending).status, 503)
+  results.D02 = { admissions: drain.local.admissions, heldHttp: 503, refused: refused.reasons }
+  assert.equal((await create()).status, 503)
+  const denied = next(host, 'error')
+  host.emit('start_countdown', id)
+  assert.match((await denied).message, /indisponibles/)
+  const outsider = await connect(players[1])
+  const excluded = next(outsider, 'error')
+  outsider.emit('join_room', id)
+  assert.match((await excluded).message, /indisponibles/)
+  outsider.disconnect()
+  results.D01 = { sameProcess: true, http: 503, countdownDenied: true, waitingJoinDenied: true }
+  const peer = await start()
+  assert.equal((await control('STATUS', 200, peer)).mode, 'DRAINING')
+  assert.equal((await create(peer)).status, 503)
+  await stop(peer)
+  await control('OPEN', 409, app, initial)
+  await wait(10100)
+  assert.equal(await gameStatus(id), 'waiting')
+  assert.equal(await snapshot(id), undefined)
+  results.D03 = { cancelled: true, afterDeadline: 'waiting', snapshots: 0 }
+  await control('OPEN')
+  assert.ok(host.connected && player.connected)
+}
+
+async function drainEnd(players, id) {
+  const before = await control()
+  assert.equal(before.durable.invalid, 0, JSON.stringify(before))
+  assert.equal(before.durable.divergent, 0)
+  assert.match(id, /^[A-Z0-9]{8}$/)
+  sql("update public.game_results set score=score+1 where game_id='" + id + "'")
+  const inconsistent = await control('MAINTENANCE', 409)
+  assert.equal(inconsistent.durable.invalid, 1)
+  sql("update public.game_results set score=score-1 where game_id='" + id + "'")
+  sql("update public.game_snapshots set version=version+1 where game_id='" + id + "'")
+  const stale = await control('MAINTENANCE', 409)
+  assert.equal(stale.durable.divergent, 1)
+  sql("update public.game_snapshots set version=version-1 where game_id='" + id + "'")
+  const old = await connect(players[0])
+  const disconnected = next(old, 'disconnect')
+  const peer = await start()
+  const other = await connect(players[1], peer)
+  const closed = await control('MAINTENANCE')
+  await disconnected
+  await until(() => !other.connected, 'peer socket closure')
+  assert.equal((await control('STATUS', 200, peer)).mode, 'MAINTENANCE')
+  await stop(peer)
+  const proof = await control()
+  assert.equal(proof.sockets, 0)
+  assert.equal(proof.transports, 0)
+  assert.deepEqual(proof.reasons, [])
+  assert.equal(closed.mode, 'MAINTENANCE')
+  const denied = await fetch(app.origin + '/api/guest/session', { method: 'POST' })
+  assert.equal(denied.status, 503)
+  for (const transport of ['polling','websocket']) {
+    const socket = io(app.origin, { path: '/api/socket', transports: [transport], reconnection: false,
+      extraHeaders: { cookie: players[0].cookie } })
+    sockets.add(socket)
+    await next(socket, 'connect_error')
+    socket.disconnect()
+  }
+  const write = await fetch(root + '/users?id=eq.' + players[1].id, {
+    method: 'PATCH', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ xp: 100 }),
+  })
+  assert.equal(write.status, 503)
+  results.D10 = { proof, mismatchDenied: inconsistent.reasons, staleDenied: stale.reasons, http: 503, pollingDenied: true, websocketDenied: true, sqlWrite: write.status }
+  await restart()
+  assert.equal((await control()).mode, 'MAINTENANCE')
+  storageDown = true
+  try {
+    await control('STATUS', 503)
+    assert.equal((await fetch(app.origin + '/api/games', { method: 'POST' })).status, 503)
+  } finally { storageDown = false }
+  await assert.rejects(start(undefined, 'bad'), /Configuration opérateur/)
+  results.D11 = { restart: ['DRAINING','MAINTENANCE'], peerClosed: true, unavailable: 503, wrongConfigRejected: true }
+  await control('OPEN')
+  const reopened = await connect(players[0])
+  reopened.disconnect()
+  assert.equal((await actions(id)).length, 26)
+  results.D12 = { cancelThenStart: true, reopened: true, staleCommandDenied: true }
+}
+
+async function fullGame(variant, guests, drain = false) {
   const players = await Promise.all(guests.map(createPlayer))
   const response = await fetch(app.origin + '/api/games', {
     method: 'POST', headers: { Origin: app.origin, cookie: players[0].cookie, 'Content-Type': 'application/json' },
@@ -551,7 +689,7 @@ async function fullGame(variant, guests) {
   })
   assert.equal(response.status, 201)
   const id = (await response.json()).game.id
-  const host = await connect(players[0]), player = await connect(players[1], app, 'polling')
+  let host = await connect(players[0]), player = await connect(players[1], app, 'polling')
   const hostJoined = next(host, 'room_update')
   host.emit('join_room', id)
   await hostJoined
@@ -561,11 +699,29 @@ async function fullGame(variant, guests) {
   const ready = next(host, 'room_update', payload => payload.players.some(p => p.id === player.id && p.ready))
   player.emit('player_ready', id)
   await ready
+  if (drain) await drainLobby(players, id, host, player)
   const started = next(host, 'game_started')
   host.emit('start_countdown', id)
   let state = await started
   assert.equal(state.variant, variant)
-  const ended = next(host, 'game_ended', () => true, 60000)
+  if (drain) {
+    await control('DRAINING')
+    host.disconnect()
+    player.disconnect()
+    await until(async () => (await control()).sockets === 0, 'disconnected')
+    const empty = await control('MAINTENANCE', 409)
+    assert.equal(empty.durable.active, 1)
+    results.D09 = { sockets: empty.sockets, active: empty.durable.active }
+    const a = await rejoin({ id }, players[0])
+    const b = await rejoin({ id }, players[1])
+    host = a.socket
+    player = b.socket
+    state = b.state
+    assert.ok(state.players.some(p => p.id === host.id))
+    assert.ok(state.players.some(p => p.id === player.id))
+    results.D05 = { account: true, guest: true }
+  }
+  const ended = drain ? null : next(host, 'game_ended', () => true, 60000)
   const order = variant === 'ascending' ? [...categories].reverse() : categories
   for (let turn = 0; turn < 26; turn++) {
     const active = state.players[state.currentPlayerIndex]
@@ -575,12 +731,41 @@ async function fullGame(variant, guests) {
     await rolled
     const category = order.find(column => active.scoreSheet[column] === null)
     const confirmed = next(client, 'game_update', update => Number.isInteger(update.players.find(p => p.gamePlayerId === active.gamePlayerId).scoreSheet[category]))
+    const release = drain && turn === 0 ? await lockRow(id) : null
+    if (drain && turn === 1) {
+      inject('commit_game_transition', 'dropAfter', args => args.p_kind === 'score')
+      blockedReceipt = { id, requests: 0 }
+    }
+    if (drain && turn === 25) inject('finalize_game_transition', 'before')
     const startTime = performance.now()
     client.emit('choose_score', { roomId: id, category })
+    if (release) {
+      try {
+        await until(() => +sql("select count(*) from pg_stat_activity where wait_event_type='Lock' and query like '%commit_game_transition%';") > 0, 'real score lock')
+        const refusal = await control('MAINTENANCE', 409)
+        assert.equal(refusal.local.mutations, 1)
+        results.D06 = { locked: true, refused: refusal.reasons }
+      } finally { await release() }
+    }
+    if (drain && turn === 1) {
+      await until(() => blockedReceipt.requests > 0, 'reconciliation')
+      const refusal = await control('MAINTENANCE', 409)
+      assert.equal(refusal.local.uncertain, 1)
+      results.D07 = { committed: rule.status, refused: refusal.reasons }
+      blockedReceipt = undefined
+    }
     state = await confirmed
-    latencies.push(performance.now() - startTime)
+    if (!drain) latencies.push(performance.now() - startTime)
   }
-  assert.equal((await ended).reason, 'completed')
+  if (drain) {
+    await rule.reached
+    const refusal = await control('MAINTENANCE', 409)
+    assert.equal(refusal.durable.pending, 1)
+    assert.equal((await gameResults(id)).length, 0)
+    await restart()
+    assert.equal((await control()).mode, 'DRAINING')
+    results.D08 = { refused: refusal.reasons, restarted: true }
+  } else assert.equal((await ended).reason, 'completed')
   const saved = baseline ? await snapshot(id) : await finalized(id)
   const logs = await actions(id)
   const rows = await gameResults(id)
@@ -605,6 +790,7 @@ async function fullGame(variant, guests) {
     assert.deepEqual(await api('/users?id=eq.' + guest.id + '&select=id'), [])
     assert.deepEqual(await awards(guest.id), [])
   }
+  if (drain) await drainEnd(players, id)
   host.disconnect()
   player.disconnect()
   return { variant, guests: guests.filter(Boolean).length, actions: logs.length, finalScores: rows.map(row => row.score), awardedXp: rows.map(row => row.xp_gained) }
@@ -612,6 +798,11 @@ async function fullGame(variant, guests) {
 
 try {
   await setup()
+  if (!baseline) {
+    await control('OPEN')
+    results.D04 = await fullGame('classic', [true,false], true)
+    console.log('D01-D13 PASS')
+  } else sql("update public.game_operation set mode='OPEN'")
   for (const test of baseline ? [] : [delayedScore, stopBeforeCommit, rejectedScore, lostScoreReply, concurrency, finishCases]) {
     console.log('Running', test.name)
     await Promise.race([test(), wait(60000, undefined, { ref: false }).then(() => { throw new Error('Timed out: ' + test.name) })])
@@ -624,7 +815,8 @@ try {
   }
   latencies.sort((a, b) => a - b)
   const duration = fraction => Math.round(latencies[Math.ceil(fraction * latencies.length) - 1] * 100) / 100
-  const evidence = { postgres: sql('SHOW server_version;'), postgrest: '12.2.12', results,
+  if (!baseline) results.D14 = Object.keys(results).filter(key => key.startsWith('T'))
+  const evidence = { sha, transitions, postgres: sql('SHOW server_version;'), postgrest: '12.2.12', results,
     latencyMs: { count: latencies.length, p50: duration(0.5), p95: duration(0.95), max: duration(1) } }
   console.log(JSON.stringify(evidence))
   if (process.env.CLUB_GUEST_EVIDENCE) writeFileSync(process.env.CLUB_GUEST_EVIDENCE, JSON.stringify(evidence, null, 2) + '\n')
@@ -633,6 +825,7 @@ try {
   if (app) console.error(app.output)
   process.exitCode = 1
 } finally {
+  releaseCreate?.()
   rule?.release()
   for (const socket of sockets) socket.disconnect()
   await Promise.all([...servers].map(stop))

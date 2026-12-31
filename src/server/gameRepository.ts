@@ -33,6 +33,8 @@ export type StoredGameSnapshot = {
 
 const snapshotVersions = new Map<string, number>()
 
+export function confirmedVersion(id: string) { return snapshotVersions.get(id) }
+
 export function confirmFinalizationVersion(roomId: string, version: number): void {
   snapshotVersions.set(roomId, Math.max(snapshotVersions.get(roomId) ?? 0, version))
 }
