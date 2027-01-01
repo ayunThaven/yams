@@ -2,6 +2,7 @@
 
 import { Die } from '@/types/game'
 import { useState, useEffect } from 'react'
+import DieDotsDisplay from './DieDotsDisplay'
 import { LockIcon } from '@/components/icons/ClubIcons'
 
 interface DiceProps {
@@ -127,68 +128,3 @@ function DieComponent({ die, index, onToggleLock, canInteract, isRolling, classN
     </button>
   )
 }
-
-function DieDotsDisplay({ value }: { value: number }) {
-
-  const renderDots = () => {
-    const patterns = {
-      1: (
-        <div className="grid grid-cols-3 grid-rows-3 gap-1 w-full h-full p-2">
-          <div></div><div></div><div></div>
-          <div></div><div className="flex items-center justify-center"><div className="die-dot"></div></div><div></div>
-          <div></div><div></div><div></div>
-        </div>
-      ),
-      2: (
-        <div className="grid grid-cols-3 grid-rows-3 gap-1 w-full h-full p-2">
-          <div className="flex items-start justify-start"><div className="die-dot"></div></div><div></div><div></div>
-          <div></div><div></div><div></div>
-          <div></div><div></div><div className="flex items-end justify-end"><div className="die-dot"></div></div>
-        </div>
-      ),
-      3: (
-        <div className="grid grid-cols-3 grid-rows-3 gap-1 w-full h-full p-2">
-          <div className="flex items-start justify-start"><div className="die-dot"></div></div><div></div><div></div>
-          <div></div><div className="flex items-center justify-center"><div className="die-dot"></div></div><div></div>
-          <div></div><div></div><div className="flex items-end justify-end"><div className="die-dot"></div></div>
-        </div>
-      ),
-      4: (
-        <div className="grid grid-cols-3 grid-rows-3 gap-1 w-full h-full p-2">
-          <div className="flex items-start justify-start"><div className="die-dot"></div></div><div></div><div className="flex items-start justify-end"><div className="die-dot"></div></div>
-          <div></div><div></div><div></div>
-          <div className="flex items-end justify-start"><div className="die-dot"></div></div><div></div><div className="flex items-end justify-end"><div className="die-dot"></div></div>
-        </div>
-      ),
-      5: (
-        <div className="grid grid-cols-3 grid-rows-3 gap-1 w-full h-full p-2">
-          <div className="flex items-start justify-start"><div className="die-dot"></div></div><div></div><div className="flex items-start justify-end"><div className="die-dot"></div></div>
-          <div></div><div className="flex items-center justify-center"><div className="die-dot"></div></div><div></div>
-          <div className="flex items-end justify-start"><div className="die-dot"></div></div><div></div><div className="flex items-end justify-end"><div className="die-dot"></div></div>
-        </div>
-      ),
-      6: (
-        <div className="grid grid-cols-3 grid-rows-3 gap-1 w-full h-full p-2">
-          <div className="flex items-start justify-start"><div className="die-dot"></div></div><div></div><div className="flex items-start justify-end"><div className="die-dot"></div></div>
-          <div className="flex items-center justify-start"><div className="die-dot"></div></div><div></div><div className="flex items-center justify-end"><div className="die-dot"></div></div>
-          <div className="flex items-end justify-start"><div className="die-dot"></div></div><div></div><div className="flex items-end justify-end"><div className="die-dot"></div></div>
-        </div>
-      ),
-    }
-    
-    return patterns[value as keyof typeof patterns] || <span>{value}</span>
-  }
-
-  return (
-    <div 
-      className="w-full h-full flex items-center justify-center"
-      style={{
-        transform: 'rotate(0deg)',
-        transformStyle: 'preserve-3d',
-      }}
-    >
-      {renderDots()}
-    </div>
-  )
-}
-

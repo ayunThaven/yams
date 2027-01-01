@@ -6,6 +6,7 @@ import { GameState, PlayerGameState, ScoreCategory } from '@/types/game'
 import { calculateScore } from '@/lib/yamsLogic'
 import { canChooseCategory, getNextCategory } from '@/lib/variantLogic'
 import Dice from './Dice'
+import { LOWER_CATEGORIES, UPPER_CATEGORIES } from './scoreSheetCategories'
 import { ChevronDownIcon } from '@/components/icons/ClubIcons'
 
 interface MobileGameBoardProps {
@@ -20,25 +21,6 @@ interface MobileGameBoardProps {
   onChooseScore: (category: ScoreCategory) => void
   onLeave: () => void
 }
-
-const UPPER_CATEGORIES: Array<{ key: ScoreCategory; label: string }> = [
-  { key: 'ones', label: 'As' },
-  { key: 'twos', label: 'Deux' },
-  { key: 'threes', label: 'Trois' },
-  { key: 'fours', label: 'Quatre' },
-  { key: 'fives', label: 'Cinq' },
-  { key: 'sixes', label: 'Six' },
-]
-
-const LOWER_CATEGORIES: Array<{ key: ScoreCategory; label: string }> = [
-  { key: 'threeOfKind', label: 'Brelan' },
-  { key: 'fourOfKind', label: 'Carré' },
-  { key: 'fullHouse', label: 'Full' },
-  { key: 'smallStraight', label: 'P. suite' },
-  { key: 'largeStraight', label: 'G. suite' },
-  { key: 'yams', label: 'Yams' },
-  { key: 'chance', label: 'Chance' },
-]
 
 const ALL_CATEGORIES = [...UPPER_CATEGORIES, ...LOWER_CATEGORIES]
 
@@ -124,7 +106,7 @@ export default function MobileGameBoard({
       </header>
 
       <section className="mx-auto max-w-lg px-4 pt-5" aria-label="Dés du tour">
-        <div className={`min-h-52 rounded-3xl border px-4 py-5 ${myTurn ? 'border-primary/25 bg-primary/5' : 'border-base-300 bg-base-200/45'}`}>
+        <div className={`club-mobile-dice-zone min-h-52 rounded-3xl border px-4 py-5 ${myTurn ? 'bg-primary/5' : 'bg-base-200/45'}`}>
           <p className="mb-4 text-center text-[11px] font-bold uppercase tracking-[0.18em] text-base-content/50">
             {myTurn ? 'À relancer' : `Dés de ${currentPlayer.name}`}
           </p>
@@ -207,6 +189,7 @@ export default function MobileGameBoard({
         hasRolled={hasRolled}
         myTurn={myTurn}
         onRequestScore={setPendingCategory}
+        selectedCategory={pendingCategory}
       />
 
       {isMenuOpen && (
@@ -294,6 +277,7 @@ interface SharedScoreSheetProps {
   hasRolled: boolean
   myTurn: boolean
   onRequestScore: (category: ScoreCategory) => void
+  selectedCategory?: ScoreCategory | null
 }
 
 export function SharedScoreSheet({
@@ -305,6 +289,7 @@ export function SharedScoreSheet({
   hasRolled,
   myTurn,
   onRequestScore,
+  selectedCategory,
   showHeader = true,
   className = '',
 }: SharedScoreSheetProps & { showHeader?: boolean; className?: string }) {
@@ -325,7 +310,7 @@ export function SharedScoreSheet({
     : players
 
   const renderCategory = (category: ScoreCategory, label: string) => (
-    <tr key={category} className="border-b border-base-300/75">
+    <tr key={category} className="border-b">
       <th scope="row" className="sticky left-0 z-10 min-w-24 bg-base-100 px-3 py-2 text-left text-sm font-medium">{label}</th>
       {visiblePlayers.map((player) => {
         const isLocalPlayer = player.id === localPlayerId
@@ -338,9 +323,9 @@ export function SharedScoreSheet({
         const isForcedCategory = isLocalPlayer && variant !== 'classic' && getNextCategory(variant, player.scoreSheet) === category
         const isEmptyScore = player.scoreSheet[category] === null && potential === null
         return (
-          <td key={player.id} className={`min-w-[4.7rem] border-l border-base-300/60 p-0 text-center ${player.id === currentPlayerId ? 'bg-primary/10' : ''}`}>
+          <td key={player.id} className={`min-w-[4.7rem] border-l p-0 text-center ${player.id === currentPlayerId ? 'bg-primary/10' : ''}`}>
             {canChoose ? (
-              <button type="button" onClick={() => onRequestScore(category)} className="h-full min-h-10 w-full px-2 py-2 font-bold text-primary active:bg-primary/15">
+              <button type="button" onClick={() => onRequestScore(category)} data-selected={selectedCategory === category || undefined} className="club-score-choice h-full min-h-10 w-full px-2 py-2 font-bold text-primary active:bg-primary/15">
                 +{potential}
               </button>
             ) : (
@@ -369,12 +354,12 @@ export function SharedScoreSheet({
         </div>
       </details>}
       <div className={`${focusedScoreSheet ? 'overflow-hidden' : 'overflow-x-auto'} rounded-2xl border border-base-300 bg-base-100 shadow-sm`}>
-        <table className="w-max min-w-full border-collapse text-sm tabular-nums">
+        <table className="club-score-table w-max min-w-full border-collapse text-sm tabular-nums">
           <thead className="border-b border-base-300 bg-base-200/80">
             <tr>
               <th className="sticky left-0 z-20 min-w-24 bg-base-200 px-3 py-3 text-left text-[11px] font-bold uppercase tracking-[0.12em] text-base-content/55">Score</th>
               {visiblePlayers.map((player) => (
-                <th key={player.id} className={`min-w-[4.7rem] border-l border-base-300/60 px-2 py-2 text-center text-xs ${player.id === currentPlayerId ? 'bg-primary/15 text-primary' : ''}`}>
+                <th key={player.id} className={`min-w-[4.7rem] border-l px-2 py-2 text-center text-xs ${player.id === currentPlayerId ? 'bg-primary/15 text-primary' : ''}`}>
                   <span className="block truncate font-bold">{player.id === localPlayerId ? 'Vous' : player.name}</span>
                   {player.abandoned && <span className="text-[10px] font-normal text-error">abandonné</span>}
                 </th>
@@ -392,7 +377,7 @@ export function SharedScoreSheet({
                 const upper = upperScore(player)
                 const bonusStatus = getBonusStatus(player)
                 return (
-                  <td key={player.id} className={`min-w-[4.7rem] border-l border-base-300/60 px-2 py-2 text-center text-xs font-semibold ${player.id === currentPlayerId ? 'bg-primary/10' : ''}`}>
+                  <td key={player.id} className={`min-w-[4.7rem] border-l px-2 py-2 text-center text-xs font-semibold ${player.id === currentPlayerId ? 'bg-primary/10' : ''}`}>
                     <span className={bonusStatus.className} title={bonusStatus.label}>
                       <span className="block">{upper}/63</span>
                       {upper >= 63 && <span className="block text-[10px]">+35</span>}
@@ -409,7 +394,7 @@ export function SharedScoreSheet({
           <tfoot className="border-t-2 border-base-300 bg-base-200">
             <tr>
               <th className="sticky left-0 z-10 bg-base-200 px-3 py-3 text-left text-sm font-bold">TOTAL</th>
-              {visiblePlayers.map((player) => <td key={player.id} className={`min-w-[4.7rem] border-l border-base-300/60 px-2 py-3 text-center font-bold ${player.id === currentPlayerId ? 'bg-primary/15 text-primary' : ''}`}>{player.totalScore}</td>)}
+              {visiblePlayers.map((player) => <td key={player.id} className={`min-w-[4.7rem] border-l px-2 py-3 text-center font-bold ${player.id === currentPlayerId ? 'bg-primary/15 text-primary' : ''}`}>{player.totalScore}</td>)}
             </tr>
           </tfoot>
         </table>
