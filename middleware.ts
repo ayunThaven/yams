@@ -13,6 +13,14 @@ export async function middleware(request: NextRequest) {
   const hasAuthCookie = !!request.cookies.get('yams_auth_token')?.value
   const isBackoffice = pathname === '/backoffice' || pathname.startsWith('/backoffice/') || pathname.startsWith('/api/backoffice/')
 
+  // These modules have no schema on the canonical deployment.
+  if (/^\/(?:api\/)?(?:backoffice\/(?:players|tickets)|tickets)(?:\/|$)/.test(pathname)) {
+    return new NextResponse('Not Found', {
+      status: 404,
+      headers: { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow' },
+    })
+  }
+
   // Première couche de camouflage. La validité réelle du jeton opaque est
   // contrôlée côté serveur par le layout et chaque API back-office.
   if (isBackoffice && !request.cookies.get('yams_bo_device')?.value) {
@@ -54,7 +62,13 @@ export async function middleware(request: NextRequest) {
   }
 
   const response = NextResponse.next()
-  if (isBackoffice) {
+  if (isBackoffice || pathname === '/private-access' || pathname === '/api/private-access') {
+    response.headers.set('Referrer-Policy', 'no-referrer')
+    response.headers.set('Content-Security-Policy', [
+      "default-src 'self'", "script-src 'self' 'unsafe-inline'", "style-src 'self' 'unsafe-inline'",
+      "img-src 'self' data:", "font-src 'self'", "connect-src 'self'", "form-action 'self'",
+      "base-uri 'none'", "frame-ancestors 'none'", "object-src 'none'",
+    ].join('; '))
     response.headers.set('Cache-Control', 'no-store')
     response.headers.set('X-Robots-Tag', 'noindex, nofollow')
   }

@@ -8,7 +8,7 @@ import {
   encryptTotpSecret,
   hashOpaqueToken,
   randomToken,
-  verifyTotp,
+  verifiedTotpStep,
 } from './backofficeCrypto'
 
 describe('backofficeCrypto', () => {
@@ -37,8 +37,8 @@ describe('backofficeCrypto', () => {
   it('valide un code TOTP et produit des codes de récupération uniques', async () => {
     const enrollment = createTotpEnrollment('ops@example.com')
     const token = await generate({ secret: enrollment.secret })
-    assert.equal(await verifyTotp(enrollment.secret, token), true)
-    assert.equal(await verifyTotp(enrollment.secret, '00000'), false)
+    assert.ok(Number.isInteger(await verifiedTotpStep(enrollment.secret, token)))
+    assert.equal(await verifiedTotpStep(enrollment.secret, '00000'), null)
     const codes = createRecoveryCodes()
     assert.equal(codes.length, 8)
     assert.equal(new Set(codes).size, codes.length)

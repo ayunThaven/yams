@@ -37,6 +37,8 @@ describe('backoffice access isolation', () => {
       email: 'admin@example.test',
       role: 'admin',
       sessionVersion: 1,
+      deviceId: '4a3051de-ff72-4dfb-9ba7-08fa0f7fbb36',
+      deviceEpoch: 0,
     })
     const payload = jwt.decode(token) as { kind?: string; exp?: number; iat?: number }
     assert.equal(payload.kind, 'backoffice-session')

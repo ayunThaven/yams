@@ -6,7 +6,7 @@ import { usePathname, useRouter } from 'next/navigation'
 import { useEffect, useRef, useState } from 'react'
 import { useSupabase } from './Providers'
 import BrandMark from './BrandMark'
-import { BugIcon, HomeIcon, LogoutIcon, MenuIcon, TrophyIcon, UserIcon } from './icons/ClubIcons'
+import { HomeIcon, LogoutIcon, MenuIcon, TrophyIcon, UserIcon } from './icons/ClubIcons'
 
 const navigation = [
   { href: '/dashboard', label: 'Accueil', icon: HomeIcon },
@@ -75,10 +75,10 @@ export default function PlayerChrome({ children }: { children: React.ReactNode }
           <span className="min-w-0"><strong>{userProfile?.username || 'Joueur'}</strong><small>Niveau {userProfile?.level || 1}</small></span>
           <MenuIcon className="h-5 w-5"/>
         </button>
-        {menuOpen && <div id="club-account-menu" className="club-account-menu"><Link href="/tickets" onClick={() => setMenuOpen(false)}><BugIcon/>Signaler un problème</Link><button type="button" onClick={logout}><LogoutIcon/>Déconnexion</button></div>}
+        {menuOpen && <div id="club-account-menu" className="club-account-menu"><button type="button" onClick={logout}><LogoutIcon/>Déconnexion</button></div>}
       </div>
     </aside>
-    <header className="club-mobile-header" ref={mobileHeaderRef}><BrandMark compact href="/dashboard"/><span className="club-mobile-wordmark">Yams</span><button ref={mobileMenuButtonRef} type="button" onClick={() => setMenuOpen(v => !v)} className="club-icon-button" aria-label="Menu du compte" aria-expanded={menuOpen} aria-controls="club-mobile-menu"><MenuIcon/></button>{menuOpen && <div id="club-mobile-menu" className="club-mobile-menu"><Link href="/tickets" onClick={() => setMenuOpen(false)}><BugIcon/>Signaler un problème</Link><button type="button" onClick={logout}><LogoutIcon/>Déconnexion</button></div>}</header>
+    <header className="club-mobile-header" ref={mobileHeaderRef}><BrandMark compact href="/dashboard"/><span className="club-mobile-wordmark">Yams</span><button ref={mobileMenuButtonRef} type="button" onClick={() => setMenuOpen(v => !v)} className="club-icon-button" aria-label="Menu du compte" aria-expanded={menuOpen} aria-controls="club-mobile-menu"><MenuIcon/></button>{menuOpen && <div id="club-mobile-menu" className="club-mobile-menu"><button type="button" onClick={logout}><LogoutIcon/>Déconnexion</button></div>}</header>
     <main className="club-main">{children}</main>
     <nav className="club-bottom-nav" aria-label="Navigation principale"><NavLinks mobile/></nav>
   </div>

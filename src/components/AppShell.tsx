@@ -6,7 +6,7 @@ import PlayerChrome, { PublicHeader } from '@/components/PlayerChrome'
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
   const isGameRoute = pathname.startsWith('/game/')
-  const isBackoffice = pathname.startsWith('/backoffice')
+  const isBackoffice = pathname.startsWith('/backoffice') || pathname === '/private-access'
   const isPublicRoute = ['/', '/play', '/login', '/register', '/reset-password'].includes(pathname)
 
   if (isBackoffice) return <>{children}</>

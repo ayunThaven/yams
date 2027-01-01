@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { requireBackoffice, verifySameOrigin } from '@/lib/backofficeAuth'
+import { auditBackoffice, requireBackoffice, verifySameOrigin } from '@/lib/backofficeAuth'
 import { hashOpaqueToken, randomToken } from '@/lib/backofficeCrypto'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { sendBackofficeAccessEmail } from '@/lib/emailSender'
+import { backofficeAccessUrl } from '@/lib/backofficeLinks'
 
 export async function GET(request: NextRequest) {
   const auth = await requireBackoffice(request, 'admin'); if (auth.response) return auth.response
@@ -24,14 +25,14 @@ export async function POST(request: NextRequest) {
   const baseUrl = localHost
     ? request.nextUrl.origin
     : (process.env.BASE_URL || process.env.NEXT_PUBLIC_BASE_URL || request.nextUrl.origin).replace(/\/$/, '')
-  const accessUrl = `${baseUrl}/api/private-access/${encodeURIComponent(raw)}`
+  const accessUrl = backofficeAccessUrl(baseUrl, raw)
   if (localHost) {
     return NextResponse.json({ success: true, accessUrl, expiresAt }, { status: 201, headers: { 'Cache-Control': 'no-store' } })
   }
   try {
     await sendBackofficeAccessEmail({ to: user.email, accessUrl })
-  } catch (error) {
-    console.error('[BACKOFFICE] Device-link email failed:', error)
+  } catch {
+    console.warn('[BACKOFFICE] Échec de transmission du lien d’appareil')
     return NextResponse.json({ error: 'Lien créé, mais son envoi par e-mail a échoué. Générez-en un nouveau après avoir corrigé SendGrid.' }, { status: 502 })
   }
   return NextResponse.json({ success: true }, { status: 201, headers: { 'Cache-Control': 'no-store' } })
@@ -42,8 +43,10 @@ export async function DELETE(request: NextRequest) {
   if (!verifySameOrigin(request)) return NextResponse.json({ error: 'Requête refusée.' }, { status: 403 })
   const id = request.nextUrl.searchParams.get('id'); if (!id) return NextResponse.json({ error: 'Appareil requis.' }, { status: 400 })
   const supabase = createAdminClient(); if (!supabase) return NextResponse.json({ error: 'Service indisponible.' }, { status: 503 })
-  const { data: before } = await supabase.from('backoffice_devices').select('*').eq('id', id).maybeSingle(); if (!before) return new NextResponse('Not Found', { status: 404 })
-  await supabase.from('backoffice_devices').update({ revoked_at: new Date().toISOString() }).eq('id', id)
-  await supabase.from('backoffice_audit_logs').insert({ actor_id: auth.user.id, action: 'device.revoked', target_type: 'device', target_id: id, before_data: before })
+  const { data, error } = await supabase.from('backoffice_devices').update({ revoked_at: new Date().toISOString() })
+    .eq('id', id).is('revoked_at', null).select('id').maybeSingle()
+  if (error) return NextResponse.json({ error: 'Révocation indisponible.' }, { status: 503 })
+  if (!data) return new NextResponse('Not Found', { status: 404 })
+  await auditBackoffice('device.revoked', id, auth.user.id)
   return NextResponse.json({ success: true })
 }

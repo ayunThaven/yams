@@ -3,6 +3,7 @@ import { requireBackoffice, verifySameOrigin } from '@/lib/backofficeAuth'
 import { hashOpaqueToken, randomToken } from '@/lib/backofficeCrypto'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { sendBackofficeAccessEmail } from '@/lib/emailSender'
+import { backofficeAccessUrl } from '@/lib/backofficeLinks'
 
 export async function GET(request: NextRequest) {
   const auth = await requireBackoffice(request, 'admin'); if (auth.response) return auth.response
@@ -26,8 +27,10 @@ export async function POST(request: NextRequest) {
   const { error: linkError } = await supabase.from('backoffice_access_links').insert({ invitation_id: invitation.id, token_hash: hashOpaqueToken(accessToken), created_by: auth.user.id, expires_at: expiresAt })
   if (linkError) return NextResponse.json({ error: 'Lien privé impossible.' }, { status: 500 })
   const baseUrl = (process.env.BASE_URL || process.env.NEXT_PUBLIC_BASE_URL || request.nextUrl.origin).replace(/\/$/, '')
-  const accessUrl = `${baseUrl}/api/private-access/${encodeURIComponent(accessToken)}?invite=${encodeURIComponent(invitationToken)}`
-  await sendBackofficeAccessEmail({ to: email, accessUrl })
+  const accessUrl = backofficeAccessUrl(baseUrl, accessToken, invitationToken)
+  try { await sendBackofficeAccessEmail({ to: email, accessUrl }) } catch {
+    return NextResponse.json({ error: 'Invitation créée, transmission indisponible.' }, { status: 502 })
+  }
   await supabase.from('backoffice_audit_logs').insert({ actor_id: auth.user.id, action: 'team.invited', target_type: 'invitation', target_id: invitation.id, after_data: { email, role: body.role, expiresAt } })
   return NextResponse.json({ success: true }, { status: 201, headers: { 'Cache-Control': 'no-store' } })
 }

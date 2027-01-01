@@ -45,10 +45,10 @@ export function createTotpUri(email: string, secret: string) {
   return generateURI({ issuer: 'Yams Back-office', label: email, secret })
 }
 
-export async function verifyTotp(secret: string, token: string): Promise<boolean> {
-  if (!/^\d{6}$/.test(token)) return false
+export async function verifiedTotpStep(secret: string, token: string): Promise<number | null> {
+  if (!/^\d{6}$/.test(token)) return null
   const result = await verify({ secret, token, epochTolerance: 30 })
-  return result.valid
+  return result.valid && 'timeStep' in result ? result.timeStep : null
 }
 
 export function createRecoveryCodes(count = 8): string[] {
