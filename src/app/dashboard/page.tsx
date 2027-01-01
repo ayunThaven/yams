@@ -7,11 +7,12 @@ import { useFlashMessage } from '@/contexts/FlashMessageContext'
 import type { Achievement } from '@/types/achievement'
 import CreateGame from '@/components/CreateGame'
 import JoinGame from '@/components/JoinGame'
+import HallAnnouncements from '@/components/announcements/HallAnnouncements'
 import RecentAchievements from '@/components/RecentAchievements'
 import { ChevronRightIcon } from '@/components/icons/ClubIcons'
 
 export default function DashboardPage() {
-  const { userProfile, isLoading } = useSupabase()
+  const { user, userProfile, isLoading } = useSupabase()
   const { showAchievement } = useFlashMessage()
 
   useEffect(() => {
@@ -30,6 +31,7 @@ export default function DashboardPage() {
   const winRate = played ? Math.round(((userProfile?.parties_gagnees || 0) / played) * 100) : 0
 
   return <div className="club-page">
+    {user && <HallAnnouncements identity={user.id}/>}
     <header className="club-page-header"><p className="club-eyebrow">Accueil</p><h1 className="club-page-title">Bonjour, {userProfile?.username || 'joueur'}.</h1><p className="club-page-subtitle">Créez une partie ou rejoignez-en une avec un code.</p></header>
 
     <section className="club-hall-grid" aria-label="Commencer une partie">

@@ -11,6 +11,7 @@ import { setTimeout as wait } from 'node:timers/promises'
 import jwt from 'jsonwebtoken'
 import { generate } from 'otplib'
 import { io } from 'socket.io-client'
+import { qualifyAnnouncements } from './test-announcements.mjs'
 
 const read = file => readFileSync(file, 'utf8')
 const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8' }).trim()
@@ -156,15 +157,21 @@ async function setup() {
   sql(read('tests/sql/bootstrap.sql'))
   docker('exec', db, 'createdb', '-U', 'postgres', '-T', 'postgres', 'fresh')
   const files = readdirSync('supabase/migrations').filter(x => x.endsWith('.sql')).sort()
-  const foundation = files.at(-1)
-  assert.match(foundation, /_backoffice_foundation\.sql$/)
+  const foundationIndex = files.findIndex(file => file.endsWith('_backoffice_foundation.sql'))
+  assert.ok(foundationIndex >= 0)
+  const foundation = files[foundationIndex]
   const migration = file => read('supabase/migrations/' + file)
-  for (const file of files.slice(0, -1)) sql(migration(file))
+  for (const file of files.slice(0, foundationIndex)) sql(migration(file))
   sql("UPDATE public.game_operation SET mode='OPEN' WHERE singleton;")
   const sentinel = " SELECT id, username, parties_jouees, parties_gagnees FROM public.users WHERE id = '" + accountId + "';"
   sql("INSERT INTO public.users(id,username,parties_jouees,parties_gagnees) VALUES ('" + accountId + "','Fixture Polish',7,3);")
   const before = sql(sentinel)
   sql(migration(foundation))
+  sql("INSERT INTO public.backoffice_invitations(email, role, token_hash, expires_at) VALUES ('history@example.invalid','operator','fixture-history',now()-interval '1 hour');")
+  const adminHistory = "SELECT id,email,role,expires_at FROM public.backoffice_invitations WHERE token_hash='fixture-history';"
+  const beforeAdmin = sql(adminHistory)
+  for (const file of files.slice(foundationIndex + 1)) sql(migration(file))
+  assert.equal(sql(adminHistory), beforeAdmin)
   assert.equal(sql(sentinel), before)
   for (const file of files) sql(migration(file), 'fresh')
   const dump = name => docker('exec', db, 'pg_dump', '-U', 'postgres', '--schema-only', '-d', name)
@@ -219,6 +226,16 @@ async function setup() {
         method: incoming.method, headers: incoming.headers,
       }, response => {
         outgoing.writeHead(response.statusCode, response.headers)
+        if (response.statusCode >= 400 && incoming.url.includes('announc')) {
+          const chunks = []
+          response.on('data', chunk => chunks.push(chunk))
+          response.on('end', () => {
+            try {
+              const error = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+              logs.push('PostgREST annonces ' + response.statusCode + ' ' + error.code + ' ' + error.message)
+            } catch { /* No JSON error. */ }
+          })
+        }
         response.pipe(outgoing)
       })
       upstream.on('error', () => outgoing.writeHead(502).end())
@@ -444,11 +461,29 @@ async function test(port) {
   const closed = await operate('MAINTENANCE', await operate('STATUS'))
   assert.equal(closed.mode, 'MAINTENANCE')
   await http('/api/backoffice/auth/logout', 503, { body: {}, cookie: recovered })
+  await http('/api/backoffice/announcements', 503, { body: {}, cookie: recovered })
+  await http('/api/announcements/' + randomUUID() + '/read', 503, { method: 'POST', cookie: userCookie })
+  const blockedAnnouncement = await rpc('mutate_announcement', {
+    p_actor: actor.id, p_action: 'create', p_id: null, p_expected_at: null,
+    p_fields: { title: 'Maintenance fixture', body: 'Test local', type: 'UPDATE', audience: 'ALL', expires_at: null },
+  }, 'service_role')
+  assert.equal(blockedAnnouncement.status, 503)
+  assert.equal(sql('SELECT count(*) FROM public.announcements;'), '0')
+  mark('ANN_MAINTENANCE S07')
   await until(async () => (await fetch(origin + '/api/backoffice/auth/me', { headers: { cookie: recovered } })).status === 503,
     'Maintenance durable visible')
   assert.equal((await operate('OPEN', closed)).mode, 'OPEN')
   await until(async () => (await fetch(origin + '/api/backoffice/auth/me', { headers: { cookie: recovered } })).status === 200,
     'Réouverture locale')
+  phase = 'annonces'
+  const otherId = randomUUID()
+  sql("INSERT INTO public.users(id,username) VALUES ('" + otherId + "','Autre compte Polish');")
+  const otherCookie = 'yams_auth_token=' + jwt.sign({ id: otherId, email: 'other@example.invalid' }, playerKey, { expiresIn: 1800 })
+  await qualifyAnnouncements({
+    origin, databaseOrigin, http, sql, mark, admin: recovered, user: userCookie, guest: guestCookie, other: otherCookie,
+    adminId: actor.id, accountId, otherId, jwtKey, browser, evidence: process.env.POLISH_CAPTURES, phase: name => { phase = name },
+  })
+  phase = 'révocation et coquille'
   sql('UPDATE public.backoffice_users SET session_version=session_version+1; DELETE FROM public.auth_rate_limits;')
   await http('/api/backoffice/auth/me', 404, { cookie: recovered })
   const renewed = session(secondDevice, await http('/api/backoffice/auth/verify', 200, {
@@ -473,7 +508,7 @@ async function test(port) {
     const scan = spawnSync('rg', ['-l', '-F', key, '.next/static'], { stdio: ['ignore', 'pipe', 'pipe'] })
     assert.equal(scan.status, 1, 'Recherche dans le bundle ' + key)
   }
-  mark('SEC06')
+  mark('SEC06 S06')
 }
 
 try {
@@ -486,6 +521,9 @@ try {
   const message = String(error.message).split('\n')[0]
   console.error('Échec ' + phase + ' — ' + message.replace(/[A-Za-z0-9_=-]{20,}/g, '[masqué]'))
   console.error(JSON.stringify(results))
+  for (const diagnostic of logs.filter(line => line.startsWith('PostgREST annonces ')).slice(-4)) {
+    console.error(diagnostic.replace(/[A-Za-z0-9_=-]{24,}/g, '[masqué]'))
+  }
   process.exitCode = 1
 } finally {
   await browser?.close()

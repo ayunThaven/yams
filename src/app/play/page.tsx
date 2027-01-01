@@ -6,10 +6,12 @@ import Link from 'next/link'
 import { useSupabase } from '@/components/Providers'
 import CreateGame from '@/components/CreateGame'
 import JoinGame from '@/components/JoinGame'
+import HallAnnouncements from '@/components/announcements/HallAnnouncements'
 
 export default function PlayPage() {
   const { session, isLoading, refreshUserProfile } = useSupabase()
   const router = useRouter()
+  const [deferAnnouncements, setDeferAnnouncements] = useState(false)
   const [pendingJoin, setPendingJoin] = useState<string | null>(null)
   const [nickname, setNickname] = useState('')
   const [busy, setBusy] = useState(false)
@@ -64,6 +66,16 @@ export default function PlayPage() {
     try { await request } finally { sessionRequest.current = null }
   }
 
+  async function ensureSessionForGame() {
+    if (session.kind === 'NONE') setDeferAnnouncements(true)
+    try { await ensureSession() } catch (error) { setDeferAnnouncements(false); throw error }
+  }
+
+  async function enterHall() {
+    setDeferAnnouncements(false)
+    try { await ensureSession() } catch (err) { setError(err instanceof Error ? err.message : 'Session indisponible.') }
+  }
+
   async function leaveSession() {
     setBusy(true); setError(null)
     try {
@@ -77,15 +89,16 @@ export default function PlayPage() {
 
   if (isLoading) return <p>Chargement…</p>
   return <section className="club-page club-guest-page">
+    {session.kind === 'GUEST' && !pendingJoin && !deferAnnouncements && <HallAnnouncements identity={session.guestSessionId} guest/>}
     <header className="club-page-header"><p className="club-eyebrow">Parties privées · Casual</p><h1 className="club-page-title">Jouer sans compte</h1><p>Choisissez votre pseudo, puis créez ou rejoignez une partie.</p></header>
     {error && <p className="club-form-error" role="alert">{error}</p>}
     {session.kind === 'USER' ? <p>Ouverture de votre espace…</p> : <div className="club-guest-lobby">
       <div className="club-guest-identity">
-        {session.kind === 'GUEST' ? <><p>Vous jouez en tant que <strong>{session.nickname}</strong>.</p><button className="club-button club-button-secondary" onClick={leaveSession} disabled={busy}>Changer de pseudo</button></> : <><label htmlFor="guest-nickname">Votre pseudo</label><input id="guest-nickname" className={`input input-bordered ${nicknameInvalid ? 'is-invalid' : nicknameValid ? 'is-valid' : ''}`} aria-invalid={nicknameInvalid} value={nickname} disabled={busy} onChange={event => setNickname(event.target.value)} autoComplete="nickname" placeholder="Choisissez un pseudo" aria-describedby="guest-nickname-help"/><small id="guest-nickname-help" role="status" aria-live="polite" className={nicknameInvalid ? 'is-error' : nicknameValid ? 'is-success' : undefined}>{nicknameCheck?.value === nickname ? nicknameCheck.message : '1 à 32 caractères.'}</small></>}
+        {session.kind === 'GUEST' ? <><p>Vous jouez en tant que <strong>{session.nickname}</strong>.</p><button className="club-button club-button-secondary" onClick={leaveSession} disabled={busy}>Changer de pseudo</button></> : <><label htmlFor="guest-nickname">Votre pseudo</label><input id="guest-nickname" className={`input input-bordered ${nicknameInvalid ? 'is-invalid' : nicknameValid ? 'is-valid' : ''}`} aria-invalid={nicknameInvalid} value={nickname} disabled={busy} onChange={event => setNickname(event.target.value)} autoComplete="nickname" placeholder="Choisissez un pseudo" aria-describedby="guest-nickname-help"/><small id="guest-nickname-help" role="status" aria-live="polite" className={nicknameInvalid ? 'is-error' : nicknameValid ? 'is-success' : undefined}>{nicknameCheck?.value === nickname ? nicknameCheck.message : '1 à 32 caractères.'}</small><button type="button" className="club-button club-button-secondary" disabled={!nicknameValid || busy} onClick={enterHall}>Entrer en invité</button></>}
       </div>
       <div className="club-guest-options">
-        <section className="club-panel club-start-card club-create-card"><div><p className="club-eyebrow">Nouvelle partie</p><h2>Créer une partie</h2></div><CreateGame beforeCreate={ensureSession} disabled={busy || (session.kind === 'NONE' && !nicknameValid)}/></section>
-        <section className="club-panel club-start-card club-join-card"><div><p className="club-eyebrow">Invitation</p><h2>Rejoindre une partie</h2></div><JoinGame key={pendingJoin || 'no-invitation'} initialCode={pendingJoin || ''} beforeJoin={ensureSession} disabled={busy || (session.kind === 'NONE' && !nicknameValid)}/></section>
+        <section className="club-panel club-start-card club-create-card"><div><p className="club-eyebrow">Nouvelle partie</p><h2>Créer une partie</h2></div><CreateGame beforeCreate={ensureSessionForGame} disabled={busy || (session.kind === 'NONE' && !nicknameValid)}/></section>
+        <section className="club-panel club-start-card club-join-card"><div><p className="club-eyebrow">Invitation</p><h2>Rejoindre une partie</h2></div><JoinGame key={pendingJoin || 'no-invitation'} initialCode={pendingJoin || ''} beforeJoin={ensureSessionForGame} disabled={busy || (session.kind === 'NONE' && !nicknameValid)}/></section>
       </div>
       <p className="club-guest-note">Sans inscription</p>
     </div>}

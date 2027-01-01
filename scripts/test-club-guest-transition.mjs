@@ -15,7 +15,7 @@ const read = file => readFileSync(file, 'utf8')
 const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8' }).trim()
 const cli = process.env.CLUB_GUEST_SUPABASE_CLI || 'supabase'
 const migrations = readdirSync('supabase/migrations').filter(x => x.endsWith('.sql')).sort()
-assert.deepEqual(migrations, ['20261229121906_post_hotfix_baseline.sql', '20261229121911_club_guest.sql', '20261230140000_game_transaction_integrity.sql', '20261231120000_game_drain.sql', '20270101204554_backoffice_foundation.sql'])
+assert.deepEqual(migrations, ['20261229121906_post_hotfix_baseline.sql', '20261229121911_club_guest.sql', '20261230140000_game_transaction_integrity.sql', '20261231120000_game_drain.sql', '20270101204554_backoffice_foundation.sql', '20270101211211_announcements.sql'])
 const [baseFile, deltaFile, integrityFile] = migrations
 const catalog = read('tests/sql/post_hotfix_catalog.sql')
 const delta = read('supabase/migrations/' + deltaFile)

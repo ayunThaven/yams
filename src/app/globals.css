@@ -912,6 +912,45 @@ body {
 @media (max-width: 850px) { .club-hero { grid-template-columns: 1fr; padding-top: 4.5rem; } .club-table-preview { max-width: 520px; width: 100%; margin: 0 auto; } .club-home-steps header { grid-template-columns: 1fr; } }
 @media (max-width: 640px) { .club-hero { min-height: auto; gap: 3.3rem; padding-bottom: 4rem; } .club-hero h1 { font-size: clamp(3.15rem, 16vw, 4.4rem); } .club-hero-actions .club-button { width: 100%; } .club-home-steps ol { grid-template-columns: 1fr; } .club-home-steps li + li { padding-left: 0; border-left: 0; border-top: 1px solid var(--club-border); } }
 
+.club-announcement {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  max-height: min(46rem, calc(100dvh - 2rem));
+  padding: 0;
+  overflow: hidden;
+  color: var(--club-ivory);
+}
+.club-announcement[open] { display: flex; flex-direction: column; }
+.club-announcement::backdrop { background: rgba(6,5,5,.78); backdrop-filter: blur(5px); }
+.club-announcement-scroll { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 1.4rem; overflow-wrap: anywhere; }
+.club-announcement-scroll > h2 { margin: .4rem 2rem .35rem 0; font: 600 clamp(1.55rem,4vw,2.4rem)/1.1 Fraunces, Georgia, serif; }
+.club-announcement-scroll > time { display: block; color: var(--club-muted); font-size: .85rem; }
+.club-announcement-type { display: inline-flex; align-items: center; gap: .45rem; color: var(--club-copper); }
+.club-announcement-type svg, .club-announcement-close svg { width: 1.15rem; height: 1.15rem; }
+.club-announcement-close { position: absolute; top: .8rem; right: .8rem; background: var(--club-surface); }
+.club-announcement > footer { flex: 0 0 auto; margin: 0; padding: .8rem 1.4rem; border-top: 1px solid var(--club-border); }
+.club-announcement-progress { margin-right: auto; font-size: .8rem; color: var(--club-muted); }
+.club-announcement-markdown { display: grid; gap: .65rem; margin-top: 1rem; line-height: 1.55; }
+.club-announcement-markdown :is(h1,h2,h3,h4,h5,h6) { font: 600 1.18rem/1.25 Fraunces, Georgia, serif; margin: .45rem 0 0; }
+.club-announcement-markdown :is(ul,ol) { padding-inline-start: 1.35rem; }
+.club-announcement-markdown ul { list-style-type: disc; }
+.club-announcement-markdown ol { list-style-type: decimal; }
+.club-announcement-markdown a { color: var(--club-copper); text-decoration: underline; text-underline-offset: .15em; }
+.club-announcement :focus-visible { outline: 2px solid var(--club-copper); outline-offset: 3px; }
+.bo-announcement-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: .8rem; }
+.bo-announcement-table { overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  .club-announcement { inset: auto 0 0; width: min(100% - 1rem, 650px); margin: 0 auto .5rem; max-height: calc(100dvh - 1rem); }
+  .club-announcement-scroll { padding: 1.05rem; }
+  .club-announcement > footer { padding: .7rem 1.05rem; }
+  .bo-announcement-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .bo-announcement-table tbody, .bo-announcement-table tr { display: block; }
+  .bo-announcement-table :is(td, th) { display: block; padding: .25rem .75rem; }
+  .bo-announcement-table tr { padding: .55rem 0; }
+  .bo-announcement-table td[data-label]::before { content: attr(data-label) " · "; color: #94a3b8; }
+}
+
 .club-loading-state { min-height: 55vh; display: grid; place-content: center; justify-items: center; gap: 1rem; color: var(--club-muted); }
 .club-hall-grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 1rem; }
 .club-start-card { position: relative; min-height: 330px; padding: clamp(1.35rem, 3vw, 2.2rem); display: flex; flex-direction: column; justify-content: space-between; overflow: hidden; }

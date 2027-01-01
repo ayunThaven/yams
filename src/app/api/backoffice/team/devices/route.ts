@@ -3,7 +3,7 @@ import { auditBackoffice, requireBackoffice, verifySameOrigin } from '@/lib/back
 import { hashOpaqueToken, randomToken } from '@/lib/backofficeCrypto'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { sendBackofficeAccessEmail } from '@/lib/emailSender'
-import { backofficeAccessUrl } from '@/lib/backofficeLinks'
+import { backofficeAccessUrl, isBackofficeLoopback } from '@/lib/backofficeLinks'
 
 export async function GET(request: NextRequest) {
   const auth = await requireBackoffice(request, 'admin'); if (auth.response) return auth.response
@@ -15,15 +15,19 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   const auth = await requireBackoffice(request, 'admin'); if (auth.response) return auth.response
   if (!verifySameOrigin(request)) return NextResponse.json({ error: 'Requête refusée.' }, { status: 403 })
+  const origin = new URL(request.headers.get('origin') ?? request.nextUrl.origin)
+  const localHost = isBackofficeLoopback(origin.host)
+  if (!localHost && process.env.BACKOFFICE_EMAIL_ENABLED !== 'true') {
+    return NextResponse.json({ error: 'Les liens par e-mail sont désactivés.' }, { status: 403 })
+  }
   const body = await request.json().catch(() => ({})) as { userId?: string }
   const supabase = createAdminClient(); if (!supabase) return NextResponse.json({ error: 'Service indisponible.' }, { status: 503 })
   const { data: user } = await supabase.from('backoffice_users').select('id,email').eq('id', body.userId).is('disabled_at', null).maybeSingle(); if (!user) return new NextResponse('Not Found', { status: 404 })
   const raw = randomToken(32); const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString()
   const { error: linkError } = await supabase.from('backoffice_access_links').insert({ user_id: user.id, token_hash: hashOpaqueToken(raw), created_by: auth.user.id, expires_at: expiresAt })
   if (linkError) return NextResponse.json({ error: 'Lien privé impossible.' }, { status: 500 })
-  const localHost = ['localhost', '127.0.0.1', '::1'].includes(request.nextUrl.hostname)
   const baseUrl = localHost
-    ? request.nextUrl.origin
+    ? origin.origin
     : (process.env.BASE_URL || process.env.NEXT_PUBLIC_BASE_URL || request.nextUrl.origin).replace(/\/$/, '')
   const accessUrl = backofficeAccessUrl(baseUrl, raw)
   if (localHost) {

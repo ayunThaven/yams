@@ -1,5 +1,10 @@
 const loopback = new Set(['localhost', '127.0.0.1', '[::1]'])
 
+export function isBackofficeLoopback(host: string | null): boolean {
+  if (!host) return false
+  try { return loopback.has(new URL('http://' + host).hostname) } catch { return false }
+}
+
 export function backofficeActivationOrigin(input: string): string {
   const url = new URL(input)
   if (url.username || url.password || url.pathname !== '/' || url.search || url.hash ||

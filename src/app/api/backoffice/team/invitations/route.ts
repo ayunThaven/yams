@@ -18,6 +18,9 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   const auth = await requireBackoffice(request, 'admin'); if (auth.response) return auth.response
   if (!verifySameOrigin(request)) return NextResponse.json({ error: 'Requête refusée.' }, { status: 403 })
+  if (process.env.BACKOFFICE_EMAIL_ENABLED !== 'true') {
+    return NextResponse.json({ error: 'Les invitations par e-mail sont désactivées.' }, { status: 403 })
+  }
   const body = await request.json().catch(() => ({})) as { email?: string; role?: 'admin' | 'operator' }
   const email = body.email?.trim().toLowerCase(); if (!email || !/^\S+@\S+\.\S+$/.test(email) || !['admin','operator'].includes(body.role || '')) return NextResponse.json({ error: 'Invitation invalide.' }, { status: 400 })
   const supabase = createAdminClient(); if (!supabase) return NextResponse.json({ error: 'Service indisponible.' }, { status: 503 })
