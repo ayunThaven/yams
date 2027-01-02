@@ -1,0 +1,202 @@
+{
+  "/images/achievements/Argent/Medals_Argent_200Score.webp": {
+    "small": "/images/medals/b6e8d6e9f045fcb7df81.webp",
+    "dense": "/images/medals/d4ea83337fbd4dd67604.webp",
+    "detail": "/images/medals/1258b13c8a4b185ec7ec.webp"
+  },
+  "/images/achievements/Argent/Medals_Argent_3Streak.webp": {
+    "small": "/images/medals/27873b2529068ed4be09.webp",
+    "dense": "/images/medals/bd682a9b06f75c8b3a0c.webp",
+    "detail": "/images/medals/bb06d4bd4b78d0157b95.webp"
+  },
+  "/images/achievements/Argent/Medals_Argent_AddFriend.webp": {
+    "small": "/images/medals/e0a83c2ef681c273e52e.webp",
+    "dense": "/images/medals/61a927fbf637eb0f2f6c.webp",
+    "detail": "/images/medals/25c403f51419d2732787.webp"
+  },
+  "/images/achievements/Argent/Medals_Argent_Bonus.webp": {
+    "small": "/images/medals/9a19b352d54c2d81294a.webp",
+    "dense": "/images/medals/f0ed7998db9051e6019b.webp",
+    "detail": "/images/medals/0e46739a7f2e80dcd630.webp"
+  },
+  "/images/achievements/Argent/Medals_Argent_Lv20.webp": {
+    "small": "/images/medals/79f09cf31ba3453e48e7.webp",
+    "dense": "/images/medals/edba77b6d22d974ed093.webp",
+    "detail": "/images/medals/1515f61db944efa041d3.webp"
+  },
+  "/images/achievements/Argent/Medals_Argent_Lv30.webp": {
+    "small": "/images/medals/893d817302a47e8c17a1.webp",
+    "dense": "/images/medals/fce423b817137c0d0739.webp",
+    "detail": "/images/medals/481c7c3a9b90ff9f5496.webp"
+  },
+  "/images/achievements/Argent/Medals_Argent_Top5.webp": {
+    "small": "/images/medals/7e1e0304e9600a38172d.webp",
+    "dense": "/images/medals/bf4d501f0fc234938f11.webp",
+    "detail": "/images/medals/1fed608d819af68d0916.webp"
+  },
+  "/images/achievements/Argent/Medals_Argent_WinGame.webp": {
+    "small": "/images/medals/30871096a8825e1bdc0d.webp",
+    "dense": "/images/medals/a1fea8ae2dbcdad97cd1.webp",
+    "detail": "/images/medals/d5f50375ea84acc10db8.webp"
+  },
+  "/images/achievements/Bronze/Medals_Bronze_AllInOne.webp": {
+    "small": "/images/medals/2aa9223f9661c32c032f.webp",
+    "dense": "/images/medals/ebb5f43e6fba1df621b6.webp",
+    "detail": "/images/medals/912e4beea60415395f66.webp"
+  },
+  "/images/achievements/Bronze/Medals_Bronze_CreateGame.webp": {
+    "small": "/images/medals/08281a2b5e960086465b.webp",
+    "dense": "/images/medals/610d3b07e6ddcad96c87.webp",
+    "detail": "/images/medals/7d1d245e775cd0666b40.webp"
+  },
+  "/images/achievements/Bronze/Medals_Bronze_CreatePrivateGame.webp": {
+    "small": "/images/medals/10649d3e165c0dee657c.webp",
+    "dense": "/images/medals/632515d8df3eb5fd0a38.webp",
+    "detail": "/images/medals/7f1940a39de46e5c7060.webp"
+  },
+  "/images/achievements/Bronze/Medals_Bronze_Descendante.webp": {
+    "small": "/images/medals/68b555b8e98553f8e8f0.webp",
+    "dense": "/images/medals/d74214d724c24067a465.webp",
+    "detail": "/images/medals/21d718a85b17f37cb88b.webp"
+  },
+  "/images/achievements/Bronze/Medals_Bronze_GiveUp.webp": {
+    "small": "/images/medals/b7809b05d1e7b47c03c6.webp",
+    "dense": "/images/medals/6036b9f4c708ec9210b5.webp",
+    "detail": "/images/medals/906225ba2f34c76debce.webp"
+  },
+  "/images/achievements/Bronze/Medals_Bronze_JoinGame.webp": {
+    "small": "/images/medals/bb24d8a4147a9763e311.webp",
+    "dense": "/images/medals/f2a958e08b9be46e50b0.webp",
+    "detail": "/images/medals/acfefb75338604b60880.webp"
+  },
+  "/images/achievements/Bronze/Medals_Bronze_LoseGame.webp": {
+    "small": "/images/medals/85a9f80a1a0e8dc05fad.webp",
+    "dense": "/images/medals/80bfd4c256f82a0cfaeb.webp",
+    "detail": "/images/medals/fed4daa441c29e2f75ef.webp"
+  },
+  "/images/achievements/Bronze/Medals_Bronze_Lv10.webp": {
+    "small": "/images/medals/f0f2378990e9b058124a.webp",
+    "dense": "/images/medals/7ead394fc547aa459401.webp",
+    "detail": "/images/medals/03a2fe346b8930166657.webp"
+  },
+  "/images/achievements/Bronze/Medals_Bronze_Lv5.webp": {
+    "small": "/images/medals/444755994af761c45610.webp",
+    "dense": "/images/medals/41d4f183f448ea431a02.webp",
+    "detail": "/images/medals/88c9d3662f6462c93157.webp"
+  },
+  "/images/achievements/Bronze/Medals_Bronze_Montante.webp": {
+    "small": "/images/medals/0185fe84534c80754d45.webp",
+    "dense": "/images/medals/96a8d4394787c5648359.webp",
+    "detail": "/images/medals/adfe940bfdeeb3337fb3.webp"
+  },
+  "/images/achievements/Bronze/Medals_Bronze_PlayGame.webp": {
+    "small": "/images/medals/8cf3903ddf55575611f2.webp",
+    "dense": "/images/medals/4225c6ec0df78b2fc638.webp",
+    "detail": "/images/medals/47d9a89be724a17a7957.webp"
+  },
+  "/images/achievements/Bronze/Medals_Bronze_Top10.webp": {
+    "small": "/images/medals/b2c2139022b3eeac2262.webp",
+    "dense": "/images/medals/7b54dd41732b012bf319.webp",
+    "detail": "/images/medals/6eaf253d94714f3a04e5.webp"
+  },
+  "/images/achievements/Obsidienne/Medals_Obsidienne_10Streak.webp": {
+    "small": "/images/medals/27cb9192fc3913e06ae3.webp",
+    "dense": "/images/medals/3278e09f93fd1549df06.webp",
+    "detail": "/images/medals/4156fd2644ac851fd054.webp"
+  },
+  "/images/achievements/Obsidienne/Medals_Obsidienne_300Score.webp": {
+    "small": "/images/medals/cc201c449d437e8d26fe.webp",
+    "dense": "/images/medals/74c9ae71cb4431d3caa6.webp",
+    "detail": "/images/medals/4f3069b7095f7b5e3661.webp"
+  },
+  "/images/achievements/Obsidienne/Medals_Obsidienne_Lv50.webp": {
+    "small": "/images/medals/42ca8da07293ba4a7365.webp",
+    "dense": "/images/medals/a8fe7f67b5afc3e3211b.webp",
+    "detail": "/images/medals/5191602b758f31236ea8.webp"
+  },
+  "/images/achievements/Obsidienne/Medals_Obsidienne_Top1.webp": {
+    "small": "/images/medals/43fc811286663ebee4f2.webp",
+    "dense": "/images/medals/ac3b453ba9f1ff0dece5.webp",
+    "detail": "/images/medals/f5d666d35e6e5dc1f332.webp"
+  },
+  "/images/achievements/Obsidienne/Medals_Obsidienne_Yahtzee.webp": {
+    "small": "/images/medals/ac5980b298bb2ed39934.webp",
+    "dense": "/images/medals/87a9546d7a8ec827b7f2.webp",
+    "detail": "/images/medals/930f6cd9afd11c25832d.webp"
+  },
+  "/images/achievements/Or/Medals_Or_250Score.webp": {
+    "small": "/images/medals/6ca7918f95f19a29d252.webp",
+    "dense": "/images/medals/b70c4ba7093739e29329.webp",
+    "detail": "/images/medals/3e99ede342b63639e686.webp"
+  },
+  "/images/achievements/Or/Medals_Or_5Streak.webp": {
+    "small": "/images/medals/4b8b86696215e778b353.webp",
+    "dense": "/images/medals/e5eb04c2a04d1a6dbf06.webp",
+    "detail": "/images/medals/b37c4f39ff714b54b88e.webp"
+  },
+  "/images/achievements/Or/Medals_Or_Lv40.webp": {
+    "small": "/images/medals/99f1a7aae6c6b0ace814.webp",
+    "dense": "/images/medals/e2c855471c0bacc0db01.webp",
+    "detail": "/images/medals/1354a47f1e3db5c180d5.webp"
+  },
+  "/images/achievements/Or/Medals_Or_Top3.webp": {
+    "small": "/images/medals/f38b5d70ad8a7e3af36f.webp",
+    "dense": "/images/medals/afe3021722f3344113d3.webp",
+    "detail": "/images/medals/8acd9b28aeb47bd9156e.webp"
+  },
+  "/images/achievements/Or/Medals_Or_Yams.webp": {
+    "small": "/images/medals/0f8bbe2111c9d18fae9b.webp",
+    "dense": "/images/medals/8d688c38586027f35ecb.webp",
+    "detail": "/images/medals/3f0624763b2f2a0dc7f1.webp"
+  },
+  "/images/achievements/Or/Medals_Or_Yams1.webp": {
+    "small": "/images/medals/6416ef9a3b1c8ed20614.webp",
+    "dense": "/images/medals/1d85f4edde6079fbdc9e.webp",
+    "detail": "/images/medals/06bdad28281e7dd0af37.webp"
+  },
+  "/images/achievements/Or/Medals_Or_Yams2.webp": {
+    "small": "/images/medals/c47057bf7a70f9546708.webp",
+    "dense": "/images/medals/820c6b477dba9debb732.webp",
+    "detail": "/images/medals/c003f4eac100245c9d26.webp"
+  },
+  "/images/achievements/Or/Medals_Or_Yams3.webp": {
+    "small": "/images/medals/b71ccae662cdf8c2f7b3.webp",
+    "dense": "/images/medals/f0eecf22ed1d32bd2479.webp",
+    "detail": "/images/medals/fd2628b0eb68ec047d6f.webp"
+  },
+  "/images/achievements/Or/Medals_Or_Yams4.webp": {
+    "small": "/images/medals/c81ef0f39ae1eacc7bd7.webp",
+    "dense": "/images/medals/86fd0765bcca35fb718b.webp",
+    "detail": "/images/medals/ba8d8595a8f49fa549b3.webp"
+  },
+  "/images/achievements/Or/Medals_Or_Yams5.webp": {
+    "small": "/images/medals/9147cfe9cfd5b78dec9e.webp",
+    "dense": "/images/medals/207c724061239529fc03.webp",
+    "detail": "/images/medals/3acbd09dbcc6a76ad6f9.webp"
+  },
+  "/images/achievements/Or/Medals_Or_Yams6.webp": {
+    "small": "/images/medals/ae2b8be9e9d637083599.webp",
+    "dense": "/images/medals/8401f99eac879bfc6316.webp",
+    "detail": "/images/medals/5bf786dbf4ecfafbfe78.webp"
+  },
+  "/images/achievements/Rubis/Medals_Rubis_BugFinder.webp": {
+    "small": "/images/medals/cb75f53224aca9dd2f89.webp",
+    "dense": "/images/medals/6dee8b219b6ccb736b7c.webp",
+    "detail": "/images/medals/8a4600b2e95a93a6e22b.webp"
+  },
+  "/images/achievements/Rubis/Medals_Rubis_Champion.webp": {
+    "small": "/images/medals/e29aa1a8cf898175286a.webp",
+    "dense": "/images/medals/7e6cd4ef0ca8216b6610.webp",
+    "detail": "/images/medals/b0dad43017569fec51d6.webp"
+  },
+  "/images/achievements/Rubis/Medals_Rubis_Lv33.webp": {
+    "small": "/images/medals/63464299499592effc7d.webp",
+    "dense": "/images/medals/616e9d0e90ded0f4ec06.webp",
+    "detail": "/images/medals/8a2055eca3c67c01acaf.webp"
+  },
+  "/images/achievements/Rubis/Medals_Rubis_PerfectGame.webp": {
+    "small": "/images/medals/a8a402d5921ffcfea0a8.webp",
+    "dense": "/images/medals/ef2806cfdfdb167413c5.webp",
+    "detail": "/images/medals/5d47b6aa6d946e3e04ed.webp"
+  }
+}

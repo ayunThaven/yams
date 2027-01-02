@@ -6,6 +6,7 @@ import { GameEndReason, GameState, PlayerGameState } from '@/types/game'
 import { countYamsInScoreSheet } from '@/lib/userStats'
 import { trackEvent } from '@/lib/analytics'
 import { getFinalizationAchievementIds, type FinalizationAchievementContext } from './achievementRules'
+import { presentAward } from './achievementPresentation'
 import { confirmFinalizationVersion } from './gameRepository'
 
 type PersistedResult = {
@@ -72,7 +73,7 @@ async function unlockAchievement(
     .eq('id', achievementId)
     .maybeSingle()
 
-  return (achievement as Achievement | null) ?? null
+  return achievement ? presentAward(achievement as Achievement) : null
 }
 
 async function unlockFinalizationAchievements(

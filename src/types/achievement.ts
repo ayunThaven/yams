@@ -2,7 +2,7 @@
  * Types pour le système d'achievements
  */
 
-export type AchievementRarity = 'Bronze' | 'Silver' | 'Gold' | 'Crystal'
+export type AchievementRarity = 'Bronze' | 'Argent' | 'Or' | 'Obsidienne' | 'Rubis'
 export type AchievementCategory = 'gameplay' | 'score' | 'victory' | 'streak' | 'level' | 'variant' | 'action' | 'classement' | 'special'
 
 export interface Achievement {
@@ -13,6 +13,24 @@ export interface Achievement {
   rarity: AchievementRarity
   category: AchievementCategory
   created_at: string
+}
+
+export interface MedalArt {
+  small: string
+  dense: string
+  detail: string
+}
+
+export type ListedAchievement = Pick<Achievement, 'id' | 'name' | 'description' | 'rarity'> & {
+  image_path: string | null
+  art: MedalArt | null
+  secret: boolean
+}
+
+export interface AchievementListingItem {
+  id: string
+  achievement: ListedAchievement
+  unlocked_at: string | null
 }
 
 export interface UserAchievement {

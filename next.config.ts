@@ -9,6 +9,13 @@ const nextConfig: NextConfig = {
 
   serverExternalPackages: ['mjml'],
 
+  async headers() {
+    return [{
+      source: '/images/medals/:digest([a-f0-9]{20}).webp',
+      headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }],
+    }]
+  },
+
   images: {
     remotePatterns: [
       {

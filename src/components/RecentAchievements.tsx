@@ -1,98 +1,187 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import Image from 'next/image'
 import { useSupabase } from './Providers'
-import type { Achievement, AchievementRarity } from '@/types/achievement'
+import type { AchievementListingItem, ListedAchievement } from '@/types/achievement'
 import { CloseIcon, ChevronRightIcon } from './icons/ClubIcons'
 
-type AchievementWithStatus = { id: string; achievement: Achievement; unlocked_at: string | null }
-type Preview = Achievement & { unlocked: boolean; unlockedAt: string | null }
-
-const rarityLabel: Record<AchievementRarity, string> = {
-  Bronze: 'Bronze', Silver: 'Argent', Gold: 'Or', Crystal: 'Cristal',
+function MedalImage({ achievement, detail = false, priority = false }: {
+  achievement: ListedAchievement; detail?: boolean; priority?: boolean
+}) {
+  const [ready, setReady] = useState(false)
+  const { art, image_path: fallback } = achievement
+  const src = detail ? art?.detail ?? fallback : art?.small ?? fallback
+  if (!src) return null
+  return <picture className={ready ? 'is-ready' : undefined}>
+    {!detail && art && <source media="(min-resolution: 1.5dppx)" srcSet={art.dense}/>}
+    <Image src={src} unoptimized alt="" width={detail ? 512 : 96} height={detail ? 512 : 96}
+      loading="eager" fetchPriority={priority ? 'high' : undefined} onLoad={() => setReady(true)}/>
+  </picture>
 }
 
-function AchievementMedal({ item, onOpen, compact = false }: { item: AchievementWithStatus; onOpen: (preview: Preview) => void; compact?: boolean }) {
-  const achievement = item.achievement
-  const unlocked = Boolean(item.unlocked_at)
-  const hidden = !unlocked && achievement.rarity === 'Crystal'
-  return <button type="button" className={`club-achievement-medal ${unlocked ? 'is-unlocked' : 'is-locked'} ${compact ? 'is-compact' : ''}`} onClick={() => onOpen({ ...achievement, unlocked, unlockedAt: item.unlocked_at })}>
-    <span className="club-medal-art"><Image src={achievement.image_path} alt="" width={96} height={96}/></span>
-    {!compact && <span className="club-medal-copy"><strong>{hidden ? 'Mystère' : achievement.name}</strong><small>{unlocked ? rarityLabel[achievement.rarity] : 'À découvrir'}</small></span>}
+function AchievementMedal({ item, onOpen, compact = false, requested, priority, checking = false }: {
+  item: AchievementListingItem; onOpen: (item: AchievementListingItem) => void; compact?: boolean
+  requested: boolean; priority?: boolean; checking?: boolean
+}) {
+  const { achievement } = item
+  const unlocked = !checking && Boolean(item.unlocked_at)
+  const name = checking ? 'Succès Rubis' : achievement.name
+  const status = checking ? 'Vérification' : unlocked ? 'Débloqué' : 'Non débloqué'
+  return <button type="button" className={`club-achievement-medal ${unlocked ? 'is-unlocked' : 'is-locked'} ${compact ? 'is-compact' : ''}`}
+    data-medal={item.id} aria-label={`${name} — ${achievement.rarity} — ${status}`} aria-disabled={checking || undefined}
+    onClick={() => { if (!checking) onOpen(item) }}>
+    <span className="club-medal-art">{requested && <MedalImage achievement={achievement} priority={priority}/>}</span>
+    {!compact && <span className="club-medal-copy"><strong>{name}</strong>
+      <small>{checking ? 'Vérification…' : unlocked ? achievement.rarity : achievement.secret ? 'Rubis · Non débloqué' : 'À découvrir'}</small>
+    </span>}
   </button>
 }
 
+function AchievementDialog({ dialogRef, titleId, className, onDismiss, children }: {
+  dialogRef: RefObject<HTMLDialogElement | null>; titleId: string; className: string
+  onDismiss: () => void; children: ReactNode
+}) {
+  useEffect(() => {
+    const node = dialogRef.current
+    if (!node) return
+    const focused = document.activeElement
+    node.showModal()
+    node.querySelector<HTMLElement>('[autofocus], [tabindex="-1"]')?.focus({ preventScroll: true })
+    return () => {
+      node.close()
+      if (focused instanceof HTMLElement && focused.isConnected) focused.focus({ preventScroll: true })
+    }
+  }, [dialogRef])
+
+  return <dialog ref={dialogRef} aria-labelledby={titleId} className={className}
+    onCancel={event => { event.preventDefault(); onDismiss() }}
+    onClick={event => {
+      if (event.target !== event.currentTarget) return
+      const { left, right, top, bottom } = event.currentTarget.getBoundingClientRect()
+      if (event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom) onDismiss()
+    }}>
+    {children}
+  </dialog>
+}
+
+async function loadAchievements(account: string, all: boolean, signal: AbortSignal): Promise<AchievementListingItem[]> {
+  const response = await fetch(`/api/users/${account}/achievements${all ? '?all=1' : ''}`, { signal, cache: 'no-store' })
+  if (!response.ok) throw new Error('Impossible de charger les succès.')
+  return (await response.json()).data
+}
+
 export default function RecentAchievements() {
-  const { userProfile } = useSupabase()
-  const [items, setItems] = useState<AchievementWithStatus[]>([])
-  const [allItems, setAllItems] = useState<AchievementWithStatus[]>([])
+  const { user, userProfile } = useSupabase()
+  return user && userProfile?.id === user.id ? <AchievementsForAccount key={user.id} account={user.id}/> : null
+}
+
+function AchievementsForAccount({ account }: { account: string }) {
+  const [items, setItems] = useState<AchievementListingItem[]>([])
+  const [allItems, setAllItems] = useState<AchievementListingItem[]>([])
   const [loading, setLoading] = useState(true)
   const [loadingCollection, setLoadingCollection] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [recentError, setRecentError] = useState(false)
+  const [collectionError, setCollectionError] = useState(false)
   const [collectionOpen, setCollectionOpen] = useState(false)
-  const [preview, setPreview] = useState<Preview | null>(null)
+  const [preview, setPreview] = useState<AchievementListingItem | null>(null)
+  const [requested, setRequested] = useState(new Set<string>())
+  const [first, setFirst] = useState(new Set<string>())
+  const collection = useRef<HTMLDialogElement>(null)
+  const detail = useRef<HTMLDialogElement>(null)
+  const hasDialog = collectionOpen || preview !== null
 
   useEffect(() => {
-    if (!userProfile?.id) { setLoading(false); return }
-    fetch(`/api/users/${userProfile.id}/achievements`)
-      .then(async response => {
-        const json = await response.json()
-        if (!response.ok) throw new Error(json.error || 'Chargement impossible.')
-        setItems(json.data as AchievementWithStatus[])
-      })
-      .catch(error => setError(error instanceof Error ? error.message : 'Chargement impossible.'))
-      .finally(() => setLoading(false))
-  }, [userProfile?.id])
+    const controller = new AbortController()
+    void loadAchievements(account, false, controller.signal)
+      .then(setItems).catch(() => { if (!controller.signal.aborted) setRecentError(true) })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false) })
+    return () => controller.abort()
+  }, [account])
 
   useEffect(() => {
     if (!collectionOpen) return
+    const controller = new AbortController()
+    void loadAchievements(account, true, controller.signal)
+      .then(data => { if (!controller.signal.aborted) setAllItems(data) })
+      .catch(() => { if (!controller.signal.aborted) setCollectionError(true) })
+      .finally(() => { if (!controller.signal.aborted) setLoadingCollection(false) })
+    return () => controller.abort()
+  }, [account, collectionOpen])
+
+  useEffect(() => {
+    const root = collection.current
+    if (!root || !allItems.length) return
+    const cards = [...root.querySelectorAll<HTMLElement>('[data-medal]')]
+    const viewport = root.getBoundingClientRect()
+    const initiallyVisible = new Set(cards.filter(card => {
+      const box = card.getBoundingClientRect()
+      return box.bottom > viewport.top && box.top < viewport.bottom
+    }).map(card => card.dataset.medal!))
+    setFirst(initiallyVisible)
+    setRequested(previous => new Set([...previous, ...initiallyVisible]))
+
+    if (typeof IntersectionObserver !== 'function') {
+      setRequested(new Set(cards.map(card => card.dataset.medal!)))
+      return
+    }
+    const observer = new IntersectionObserver(entries => {
+      const nearby = entries.filter(entry => entry.isIntersecting).map(entry => entry.target as HTMLElement)
+      if (!nearby.length) return
+      for (const card of nearby) observer.unobserve(card)
+      setRequested(previous => new Set([...previous, ...nearby.map(card => card.dataset.medal!)]))
+    }, { root, rootMargin: '0px 0px 48px 0px' })
+    for (const card of cards) if (!initiallyVisible.has(card.dataset.medal!)) observer.observe(card)
+    return () => observer.disconnect()
+  }, [allItems, collectionOpen])
+
+  useEffect(() => {
+    if (!hasDialog) return
     const oldOverflow = document.body.style.overflow
     document.body.style.overflow = 'hidden'
     return () => { document.body.style.overflow = oldOverflow }
-  }, [collectionOpen])
+  }, [hasDialog])
 
-  async function openCollection() {
+  function openCollection() {
+    setFirst(new Set())
+    setRequested(new Set())
+    setCollectionError(false)
+    setLoadingCollection(true)
     setCollectionOpen(true)
-    if (!userProfile?.id || allItems.length) return
-    setLoadingCollection(true); setError(null)
-    try {
-      const response = await fetch(`/api/users/${userProfile.id}/achievements?all=1`)
-      const json = await response.json()
-      if (!response.ok) throw new Error(json.error || 'Chargement impossible.')
-      setAllItems(json.data as AchievementWithStatus[])
-    } catch (error) { setError(error instanceof Error ? error.message : 'Chargement impossible.') }
-    finally { setLoadingCollection(false) }
   }
 
-  if (!userProfile) return null
   const unlockedCount = allItems.filter(item => item.unlocked_at).length
-
   return <section className="club-achievements-panel">
-    <header className="club-achievements-header"><div><p className="club-eyebrow">Succès</p><h2>Vos derniers succès</h2></div><button onClick={openCollection} className="club-text-action">Voir tous les succès <ChevronRightIcon/></button></header>
-    {loading && <div className="club-achievements-state"><span className="loading loading-spinner"/>Chargement de vos succès…</div>}
-    {!loading && error && <p className="club-form-error">{error}</p>}
-    {!loading && !error && items.length === 0 && <div className="club-achievements-empty"><span>Aucun succès pour le moment.</span><small>Jouez pour en débloquer.</small></div>}
-    {!loading && !error && items.length > 0 && <div className="club-achievement-strip">{items.slice(0, 5).map(item => <AchievementMedal key={item.id} item={item} onOpen={setPreview} compact/>)}</div>}
-
-    {collectionOpen && <div className="club-dialog-layer" role="presentation" onMouseDown={() => setCollectionOpen(false)}>
-      <section className="club-collection-dialog" role="dialog" aria-modal="true" aria-labelledby="collection-title" onMouseDown={event => event.stopPropagation()}>
-        <header><div><p className="club-eyebrow">Succès</p><h2 id="collection-title">Tous vos succès</h2><p>{loadingCollection ? 'Chargement…' : `${unlockedCount} succès obtenus sur ${allItems.length || '—'}`}</p></div><button className="club-icon-button" onClick={() => setCollectionOpen(false)} aria-label="Fermer"><CloseIcon/></button></header>
-        {loadingCollection && <div className="club-achievements-state"><span className="loading loading-spinner"/>Chargement des succès…</div>}
-        {!loadingCollection && error && <p className="club-form-error">{error}</p>}
-        {!loadingCollection && !error && <div className="club-collection-grid">{allItems.map(item => <AchievementMedal key={item.id} item={item} onOpen={setPreview}/>)}</div>}
-      </section>
+    <header className="club-achievements-header"><div><p className="club-eyebrow">Succès</p><h2>Vos derniers succès</h2></div>
+      <button onClick={openCollection} className="club-text-action">Voir tous les succès <ChevronRightIcon/></button></header>
+    {loading && <div className="club-achievements-state" role="status"><span className="loading loading-spinner"/>Chargement de vos succès…</div>}
+    {!loading && recentError && <p className="club-form-error" role="alert">Impossible de charger les succès.</p>}
+    {!loading && !recentError && !items.length && <div className="club-achievements-empty"><span>Aucun succès pour le moment.</span><small>Jouez pour en débloquer.</small></div>}
+    {items.length > 0 && <div className="club-achievement-strip">
+      {items.map(item => <AchievementMedal key={item.id} item={item} onOpen={setPreview} compact requested/>)}
     </div>}
 
-    {preview && <div className="club-dialog-layer club-achievement-detail-layer" role="presentation" onMouseDown={() => setPreview(null)}>
-      <section className="club-achievement-detail" role="dialog" aria-modal="true" aria-labelledby="achievement-title" onMouseDown={event => event.stopPropagation()}>
-        <button className="club-icon-button club-detail-close" onClick={() => setPreview(null)} aria-label="Fermer"><CloseIcon/></button>
-        <div className={`club-detail-medal ${preview.unlocked ? 'is-unlocked' : 'is-locked'}`}><Image src={preview.image_path} alt="" width={260} height={260}/></div>
-        <p className="club-eyebrow">{preview.unlocked ? rarityLabel[preview.rarity] : 'Succès à découvrir'}</p>
-        <h2 id="achievement-title">{!preview.unlocked && preview.rarity === 'Crystal' ? 'Mystère' : preview.name}</h2>
-        <p>{!preview.unlocked && preview.rarity === 'Crystal' ? 'Continuez à jouer pour révéler cette médaille.' : preview.description}</p>
-        {preview.unlockedAt && <small>Obtenu le {new Date(preview.unlockedAt).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })}</small>}
-      </section>
-    </div>}
+    {collectionOpen && <AchievementDialog dialogRef={collection} titleId="collection-title" className="club-collection-dialog"
+      onDismiss={() => setCollectionOpen(false)}>
+      <header><div><p className="club-eyebrow">Succès</p><h2 id="collection-title" tabIndex={-1}>Tous vos succès</h2>
+        <p>{loadingCollection ? 'Chargement…' : `${unlockedCount} succès obtenus sur ${allItems.length || '—'}`}</p>
+      </div><button className="club-icon-button" onClick={() => setCollectionOpen(false)} aria-label="Fermer"><CloseIcon/></button></header>
+      {loadingCollection && !allItems.length && <div className="club-achievements-state" role="status"><span className="loading loading-spinner"/>Chargement des succès…</div>}
+      {collectionError && <p className="club-form-error" role="alert">Impossible de charger les succès.</p>}
+      {allItems.length > 0 && <div className="club-collection-grid">{allItems.map(item =>
+        <AchievementMedal key={item.id} item={item} onOpen={setPreview} requested={requested.has(item.id)} priority={first.has(item.id)}
+          checking={(loadingCollection || collectionError) && item.achievement.rarity === 'Rubis' && !item.achievement.secret}/>
+      )}</div>}
+    </AchievementDialog>}
+
+    {preview && <AchievementDialog dialogRef={detail} titleId="achievement-title" className="club-achievement-detail"
+      onDismiss={() => setPreview(null)}>
+      <button className="club-icon-button club-detail-close" onClick={() => setPreview(null)} aria-label="Fermer"><CloseIcon/></button>
+      <div className={`club-detail-medal ${preview.unlocked_at ? 'is-unlocked' : 'is-locked'}`}><MedalImage achievement={preview.achievement} detail priority/></div>
+      <p className="club-eyebrow">{preview.unlocked_at ? preview.achievement.rarity : preview.achievement.secret ? 'Rubis · Non débloqué' : 'Succès à découvrir'}</p>
+      <h2 id="achievement-title" tabIndex={-1}>{preview.achievement.name}</h2>
+      <p>{preview.achievement.description}</p>
+      {preview.unlocked_at && <small>Obtenu le {new Date(preview.unlocked_at).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })}</small>}
+    </AchievementDialog>}
   </section>
 }
