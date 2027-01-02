@@ -6,6 +6,7 @@ on:
     branches:
       - main
       - release/club-guest
+      - hotfix/club-guest-polish
 
 permissions:
   contents: read
